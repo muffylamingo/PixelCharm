@@ -64,21 +64,26 @@ inline void showError(LGFX_Sprite& canvas, const char* text) {
 // What still pictures and GIFs share: a name, a file and a thumbnail for the menu
 class PictureTheme : public Theme {
  public:
-  PictureTheme(String name, String file, String thumb) : name_(name), file_(file), thumb_(thumb) {}
-  String id() const override { return file_; }
+  PictureTheme(String name, String file, String thumb) : name_(name), file_(file), thumb_(thumb) {
+    // The id is the file name without folder and extension: "/themes/02_luffy_pfp.jpg" -> "02_luffy_pfp"
+    int start = file_.lastIndexOf('/') + 1, dot = file_.lastIndexOf('.');
+    id_ = file_.substring(start, dot > start ? dot : file_.length());
+  }
+  String id() const override { return id_; }
   String name() const override { return name_; }
   void drawIcon(LGFX_Sprite& canvas, int x, int y, int size) const override {
     if (!picture::drawJpegFile(canvas, thumb_, x, y)) canvas.fillRect(x, y, size, size, TFT_DARKGREY);
   }
 
  protected:
-  String name_, file_, thumb_;
+  String name_, file_, thumb_, id_;
 };
 
 // A JPEG. It doesn't move, so it is decoded once when it comes on screen and then stays in the canvas.
 class ImageTheme : public PictureTheme {
  public:
   using PictureTheme::PictureTheme;
+  uint8_t type() const override { return 2; }
 
   void enter(LGFX_Sprite& canvas, uint32_t now) override {
     canvas.fillScreen(TFT_BLACK);
@@ -96,6 +101,7 @@ class GifTheme : public PictureTheme {
  public:
   using PictureTheme::PictureTheme;
   ~GifTheme() override { leave(); }
+  uint8_t type() const override { return 3; }
 
   void enter(LGFX_Sprite& canvas, uint32_t now) override {
     canvas.fillScreen(TFT_BLACK);

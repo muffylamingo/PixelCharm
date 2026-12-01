@@ -10,13 +10,17 @@
 #pragma once
 #include <Arduino.h>
 
+#include "../ble/ble_link.h"
 #include "../board_devkit.h"
 #include "../display/lgfx_config.h"
 #include "../input/button.h"
 #include "../themes/catalog.h"
 #include "menu.h"
+#include "remote_control.h"
 #include "settings.h"
 #include "test_screen.h"
+
+constexpr const char* FIRMWARE_VERSION = "0.2.0-dev";
 
 class App {
  public:
@@ -55,6 +59,9 @@ class App {
     }
     themes_.load();
     current_ = themes_.find(settings_.themeId());
+    // Bluetooth starts after the sprite: the sprite needs one big piece of RAM, better taken while it is free
+    ble_.begin(FIRMWARE_VERSION);
+    Serial.printf("BLE hazir. Kalan RAM: %lu bayt\n", (unsigned long)ESP.getFreeHeap());
     Serial.println("Merhaba PixelCharm! Serial komutlari: a/b = A/B kisa, A = A uzun (menu), t = zar testi,");
     Serial.println("  s = ekran goruntusu, +/- = sonraki atis 20/1, d = dokunma degerleri, m = bellek");
     lastFrameMs_ = fpsWindowStartMs_ = millis();
@@ -67,6 +74,9 @@ class App {
 
     handleButtons(now);
     handleSerialCommands(now);
+    handleBleCommands(now);
+    // A still picture isn't redrawn every frame: when the phone comes or goes, draw it again without the old icon
+    if (ble_.connectionChanged() && state_ == State::Theme) themes_[current_].enter(canvas_, now);
 
     // Draw the current state into the canvas...
     switch (state_) {
@@ -75,6 +85,7 @@ class App {
         break;
       case State::Theme:
         themes_[current_].frame(canvas_, now, seconds);
+        if (ble_.connected()) drawBluetoothIcon();
         break;
       case State::Menu:
         if (menu_.timedOut(now)) {
@@ -104,6 +115,23 @@ class App {
     Serial.printf("Tema %u/%u: %s\n", (unsigned)(current_ + 1), (unsigned)themes_.count(), themes_[current_].name().c_str());
     themes_[current_].enter(canvas_, now);
     settings_.setThemeId(themes_[current_].id());  // so the device starts with this theme next time
+    // Tell the phone, whether the change came from it or from the buttons (docs/protocol.md: ACTIVE_CHANGED)
+    ble_.send(protocol::event(protocol::ACTIVE_CHANGED).string(themes_[current_].id().c_str()).bytes());
+  }
+
+  // ---------- Bluetooth commands ----------
+
+  // Commands the Bluetooth task put on the queue: answer them here, in loop(), where touching the themes is safe
+  void handleBleCommands(uint32_t now) {
+    std::vector<uint8_t> command;
+    while (ble_.nextCommand(command)) {
+      RemoteControl::Outcome outcome = remote_.handle(command, themes_, current_, FIRMWARE_VERSION, ble_.mtu());
+      if (outcome.reply.empty()) continue;
+      Serial.printf("BLE komut: %s (istek %u) -> sonuc %u, %u bayt cevap\n", outcome.name, command[1],
+                    outcome.reply[2], (unsigned)outcome.reply.size());
+      ble_.send(outcome.reply);  // answer first: drawing a picture takes ~100 ms
+      if (outcome.showTheme >= 0) showTheme(outcome.showTheme, now);
+    }
   }
 
   void openMenu(uint32_t now) {
@@ -245,7 +273,7 @@ class App {
     canvas_.drawString("PixelCharm", 120, 156);
     canvas_.setFont(&fonts::Font2);
     canvas_.setTextColor(TFT_DARKGREY);
-    canvas_.drawString("v0.1 - Faz 1", 120, 182);
+    canvas_.drawString(String("v") + FIRMWARE_VERSION, 120, 182);
     if (buttonA_.isTouch()) {
       // The buttons are learning their untouched value right now
       canvas_.setTextColor(TFT_LIGHTGREY);
@@ -253,6 +281,20 @@ class App {
     }
     canvas_.setFont(&fonts::Font0);
     canvas_.setTextDatum(textdatum_t::top_left);
+  }
+
+  // A small Bluetooth sign in the top right corner while a phone is connected
+  void drawBluetoothIcon() {
+    constexpr int X = 216, Y = 4;  // a 20x24 badge
+    canvas_.fillRoundRect(X, Y, 20, 24, 6, lgfx::color565(40, 110, 230));
+    // The Bluetooth rune: a vertical line with two arrow tips on the right and two crossing strokes
+    uint16_t white = TFT_WHITE;
+    int cx = X + 10, top = Y + 4, bottom = Y + 20;
+    canvas_.drawLine(cx, top, cx, bottom, white);
+    canvas_.drawLine(cx, top, cx + 4, top + 4, white);
+    canvas_.drawLine(cx + 4, top + 4, cx - 4, bottom - 4, white);
+    canvas_.drawLine(cx, bottom, cx + 4, bottom - 4, white);
+    canvas_.drawLine(cx + 4, bottom - 4, cx - 4, top + 4, white);
   }
 
   // Only Wokwi's 240x320 display has rows below our 240x240 area: shade them
@@ -299,6 +341,8 @@ class App {
   Face splashFace_;  // only for the splash: the catalog's themes load after it is up
   Menu menu_;
   TestScreen test_;
+  BleLink ble_;
+  RemoteControl remote_;
 
   State state_ = State::Boot;
   size_t current_ = 0;  // the theme on screen (or the one to go back to from the menu)

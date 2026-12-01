@@ -9,8 +9,11 @@ class Theme {
  public:
   virtual ~Theme() = default;
 
-  // Short and stable, saved in NVS to come back to this theme after a restart ("face", "dice" or the file path)
+  // Short and stable: saved in NVS to come back to this theme after a restart, and how the phone names it.
+  // "face", "dice", or a picture's file name without the extension ("02_luffy_pfp")
   virtual String id() const = 0;
+  // What kind of theme this is, numbered as in the BLE protocol (docs/protocol.md): 0 face, 1 d20, 2 picture, 3 GIF
+  virtual uint8_t type() const = 0;
   // The name the menu shows (ASCII: the fonts have no ç, ğ, ı...)
   virtual String name() const = 0;
 

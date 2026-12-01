@@ -6,6 +6,7 @@
 class Face : public Theme {
  public:
   String id() const override { return "face"; }
+  uint8_t type() const override { return 0; }
   String name() const override { return "Yuz"; }
   void frame(LGFX_Sprite& canvas, uint32_t now, float seconds) override {
     update(now, seconds);

@@ -25,12 +25,18 @@ class ThemeCatalog {
   Theme& operator[](size_t index) { return *themes_[index]; }
   const Theme& operator[](size_t index) const { return *themes_[index]; }
 
-  // Where the theme with this id is in the list. A theme that is gone (deleted picture) falls back to the face.
-  size_t find(const String& id) const {
+  // Where the theme with this id is in the list, or -1 if there is none
+  int indexOf(const String& id) const {
     for (size_t i = 0; i < themes_.size(); i++) {
       if (themes_[i]->id() == id) return i;
     }
-    return 0;
+    return -1;
+  }
+
+  // Like indexOf, but a theme that is gone (a deleted picture) falls back to the face
+  size_t find(const String& id) const {
+    int index = indexOf(id);
+    return index >= 0 ? index : 0;
   }
 
   Dice& dice() { return *dice_; }  // for the d20's Serial test commands

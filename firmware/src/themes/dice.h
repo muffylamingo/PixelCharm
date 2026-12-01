@@ -42,6 +42,7 @@ inline void printFairnessTest(Print& out, uint32_t rolls) {
 class Dice : public Theme {
  public:
   String id() const override { return "dice"; }
+  uint8_t type() const override { return 1; }
   String name() const override { return "d20"; }
   void frame(LGFX_Sprite& canvas, uint32_t now, float) override {
     update(now);

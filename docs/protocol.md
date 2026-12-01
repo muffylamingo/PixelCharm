@@ -2,7 +2,7 @@
 
 How the phone app and the keychain talk over Bluetooth Low Energy. The firmware (Phase 2.3–2.4) and the app (2.7) both implement this page, and both are tested against the same examples in [`protocol-test-vectors.json`](protocol-test-vectors.json).
 
-Status: **design** (Phase 2.2). Nothing here is implemented yet.
+Status: designed in Phase 2.2. **Implemented in the firmware:** advertising, Device Information, Battery, INFO, LIST, SET_ACTIVE and the ACTIVE_CHANGED event (2.3). Uploads and DELETE come in 2.4; until then their opcodes get `UNKNOWN_COMMAND`. [`tools/ble_client.py`](../tools/ble_client.py) talks to the device from a computer.
 
 ## Roles
 
@@ -61,6 +61,8 @@ The **request id** is chosen by the app (0–255, usually counting up) and is co
 ```
 
 The reply's opcode is the command's opcode with the top bit set (`0x01` → `0x81`).
+
+Everything on Status starts with a byte that says what it is: **`0x81`–`0xDF` is a reply, `0xE0`–`0xEF` is an event.** Events have the top bit set too, so check the range, not just the bit.
 
 ### Events (Status → app, not asked for)
 
