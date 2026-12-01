@@ -1,0 +1,330 @@
+{
+  "protocol_version": 1,
+  "about": "Made by tools/make_protocol_vectors.py from docs/protocol.md. Do not edit by hand.",
+  "uuids": {
+    "service": "a8cf0001-90ff-4289-a952-96f6af47e3b5",
+    "control": "a8cf0002-90ff-4289-a952-96f6af47e3b5",
+    "data": "a8cf0003-90ff-4289-a952-96f6af47e3b5",
+    "status": "a8cf0004-90ff-4289-a952-96f6af47e3b5"
+  },
+  "codes": {
+    "opcodes": {
+      "INFO": 1,
+      "LIST": 2,
+      "BEGIN": 3,
+      "END": 4,
+      "SET_ACTIVE": 5,
+      "DELETE": 6,
+      "ABORT": 7
+    },
+    "results": {
+      "OK": 0,
+      "UNKNOWN_COMMAND": 1,
+      "BAD_REQUEST": 2,
+      "BUSY": 3,
+      "NO_SPACE": 4,
+      "NOT_FOUND": 5,
+      "CRC_MISMATCH": 6,
+      "SIZE_MISMATCH": 7,
+      "OUT_OF_ORDER": 8,
+      "NOT_ALLOWED": 9,
+      "NO_UPLOAD": 10,
+      "STORAGE_ERROR": 11
+    },
+    "events": {
+      "PROGRESS": 225,
+      "ACTIVE_CHANGED": 226
+    },
+    "theme_types": {
+      "face": 0,
+      "dice": 1,
+      "picture": 2,
+      "gif": 3
+    },
+    "file_types": {
+      "picture": 2,
+      "gif": 3,
+      "thumbnail": 4
+    }
+  },
+  "crc32": [
+    {
+      "input_ascii": "123456789",
+      "crc32": "cbf43926"
+    },
+    {
+      "input_ascii": "",
+      "crc32": "00000000"
+    },
+    {
+      "input": "the upload_example file",
+      "crc32": "d64383a9"
+    }
+  ],
+  "messages": [
+    {
+      "name": "info_request",
+      "from": "app",
+      "characteristic": "control",
+      "fields": {
+        "opcode": "INFO",
+        "request_id": 1
+      },
+      "hex": "0101"
+    },
+    {
+      "name": "info_reply",
+      "from": "device",
+      "characteristic": "status",
+      "fields": {
+        "opcode": "INFO",
+        "request_id": 1,
+        "result": "OK",
+        "protocol_version": 1,
+        "firmware": "0.2.0",
+        "free_bytes": 3100000,
+        "total_bytes": 4063232,
+        "theme_count": 7,
+        "active_id": "02_luffy"
+      },
+      "hex": "8101000105302e322e30604d2f0000003e00070830325f6c75666679"
+    },
+    {
+      "name": "list_request",
+      "from": "app",
+      "characteristic": "control",
+      "fields": {
+        "opcode": "LIST",
+        "request_id": 2,
+        "first": 0
+      },
+      "hex": "020200"
+    },
+    {
+      "name": "list_reply",
+      "from": "device",
+      "characteristic": "status",
+      "fields": {
+        "opcode": "LIST",
+        "request_id": 2,
+        "result": "OK",
+        "total": 7,
+        "first": 0,
+        "entries": [
+          {
+            "type": "face",
+            "id": "face",
+            "name": "Yuz"
+          },
+          {
+            "type": "dice",
+            "id": "dice",
+            "name": "d20"
+          },
+          {
+            "type": "picture",
+            "id": "02_luffy",
+            "name": "Luffy"
+          }
+        ]
+      },
+      "hex": "8202000700030004666163650359757a01046469636503643230020830325f6c75666679054c75666679"
+    },
+    {
+      "name": "set_active_request",
+      "from": "app",
+      "characteristic": "control",
+      "fields": {
+        "opcode": "SET_ACTIVE",
+        "request_id": 9,
+        "id": "02_luffy"
+      },
+      "hex": "05090830325f6c75666679"
+    },
+    {
+      "name": "set_active_reply_not_found",
+      "from": "device",
+      "characteristic": "status",
+      "fields": {
+        "opcode": "SET_ACTIVE",
+        "request_id": 9,
+        "result": "NOT_FOUND"
+      },
+      "hex": "850905"
+    },
+    {
+      "name": "delete_request_builtin",
+      "from": "app",
+      "characteristic": "control",
+      "fields": {
+        "opcode": "DELETE",
+        "request_id": 10,
+        "id": "face"
+      },
+      "hex": "060a0466616365"
+    },
+    {
+      "name": "delete_reply_not_allowed",
+      "from": "device",
+      "characteristic": "status",
+      "fields": {
+        "opcode": "DELETE",
+        "request_id": 10,
+        "result": "NOT_ALLOWED"
+      },
+      "hex": "860a09"
+    },
+    {
+      "name": "abort_request",
+      "from": "app",
+      "characteristic": "control",
+      "fields": {
+        "opcode": "ABORT",
+        "request_id": 11
+      },
+      "hex": "070b"
+    },
+    {
+      "name": "active_changed_event",
+      "from": "device",
+      "characteristic": "status",
+      "fields": {
+        "event": "ACTIVE_CHANGED",
+        "id": "face"
+      },
+      "hex": "e2000466616365"
+    }
+  ],
+  "upload_example": {
+    "file_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff506978656c436861726d",
+    "size": 522,
+    "crc32": "d64383a9",
+    "messages": [
+      {
+        "name": "begin_request",
+        "from": "app",
+        "characteristic": "control",
+        "fields": {
+          "opcode": "BEGIN",
+          "request_id": 3,
+          "file_type": "picture",
+          "size": 522,
+          "crc32": "d64383a9",
+          "id": "06_example",
+          "name": "Example"
+        },
+        "hex": "0303020a020000a98343d60a30365f6578616d706c65074578616d706c65"
+      },
+      {
+        "name": "begin_reply",
+        "from": "device",
+        "characteristic": "status",
+        "fields": {
+          "opcode": "BEGIN",
+          "request_id": 3,
+          "result": "OK",
+          "max_piece": 240
+        },
+        "hex": "830300f000"
+      },
+      {
+        "name": "piece_at_0",
+        "from": "app",
+        "characteristic": "data",
+        "fields": {
+          "offset": 0,
+          "length": 240
+        },
+        "hex": "00000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeef"
+      },
+      {
+        "name": "piece_at_240",
+        "from": "app",
+        "characteristic": "data",
+        "fields": {
+          "offset": 240,
+          "length": 240
+        },
+        "hex": "f0000000f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf"
+      },
+      {
+        "name": "piece_at_480",
+        "from": "app",
+        "characteristic": "data",
+        "fields": {
+          "offset": 480,
+          "length": 42
+        },
+        "hex": "e0010000e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff506978656c436861726d"
+      },
+      {
+        "name": "progress_event",
+        "from": "device",
+        "characteristic": "status",
+        "fields": {
+          "event": "PROGRESS",
+          "bytes_received": 522
+        },
+        "hex": "e1000a020000"
+      },
+      {
+        "name": "end_request",
+        "from": "app",
+        "characteristic": "control",
+        "fields": {
+          "opcode": "END",
+          "request_id": 4
+        },
+        "hex": "0404"
+      },
+      {
+        "name": "end_reply",
+        "from": "device",
+        "characteristic": "status",
+        "fields": {
+          "opcode": "END",
+          "request_id": 4,
+          "result": "OK"
+        },
+        "hex": "840400"
+      },
+      {
+        "name": "end_reply_crc_mismatch",
+        "from": "device",
+        "characteristic": "status",
+        "fields": {
+          "opcode": "END",
+          "request_id": 4,
+          "result": "CRC_MISMATCH"
+        },
+        "hex": "840406"
+      }
+    ]
+  },
+  "refused": [
+    {
+      "name": "unknown_opcode",
+      "hex": "4205",
+      "expected_result": "UNKNOWN_COMMAND",
+      "request_id": 5
+    },
+    {
+      "name": "begin_too_short",
+      "hex": "03060264000000",
+      "expected_result": "BAD_REQUEST",
+      "request_id": 6
+    },
+    {
+      "name": "begin_uppercase_id",
+      "hex": "0307026400000000000000054c75666679054c75666679",
+      "expected_result": "BAD_REQUEST",
+      "request_id": 7
+    },
+    {
+      "name": "end_without_begin",
+      "hex": "0408",
+      "expected_result": "NO_UPLOAD",
+      "request_id": 8
+    }
+  ]
+}
