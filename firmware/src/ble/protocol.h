@@ -41,14 +41,30 @@ enum Result : uint8_t {
 enum Event : uint8_t {
   PROGRESS = 0xE1,
   ACTIVE_CHANGED = 0xE2,
+  UPLOAD_FAILED = 0xE3,
 };
 
+// Theme types in LIST; the same numbers are file types in BEGIN, plus 4 for a menu thumbnail
 enum ThemeType : uint8_t {
   TYPE_FACE = 0,
   TYPE_DICE = 1,
   TYPE_PICTURE = 2,
   TYPE_GIF = 3,
+  TYPE_THUMBNAIL = 4,
 };
+
+constexpr uint32_t PROGRESS_STEP = 4096;  // a PROGRESS event every this many bytes of an upload
+
+// CRC32 as in zip, PNG and Python's zlib.crc32: a 4-byte fingerprint of a file. Change one bit anywhere and
+// it comes out different. Can be fed piece by piece: crc32(crc32(0, a), b) == crc32(0, a + b).
+inline uint32_t crc32(uint32_t crc, const uint8_t* data, size_t size) {
+  crc = ~crc;
+  for (size_t i = 0; i < size; i++) {
+    crc ^= data[i];
+    for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+  }
+  return ~crc;
+}
 
 // Reads a received message front to back. Reading past the end fails, and once one read failed
 // every later one fails too, so a parser can do all its reads and check ok() once at the end.

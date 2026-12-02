@@ -33,7 +33,8 @@
     },
     "events": {
       "PROGRESS": 225,
-      "ACTIVE_CHANGED": 226
+      "ACTIVE_CHANGED": 226,
+      "UPLOAD_FAILED": 227
     },
     "theme_types": {
       "face": 0,
@@ -298,6 +299,16 @@
           "result": "CRC_MISMATCH"
         },
         "hex": "840406"
+      },
+      {
+        "name": "upload_failed_event",
+        "from": "device",
+        "characteristic": "status",
+        "fields": {
+          "event": "UPLOAD_FAILED",
+          "result": "OUT_OF_ORDER"
+        },
+        "hex": "e30008"
       }
     ]
   },
@@ -325,6 +336,24 @@
       "hex": "0408",
       "expected_result": "NO_UPLOAD",
       "request_id": 8
+    },
+    {
+      "name": "abort_without_begin",
+      "hex": "0709",
+      "expected_result": "NO_UPLOAD",
+      "request_id": 9
+    },
+    {
+      "name": "begin_built_in_id",
+      "hex": "030a02640000000000000004666163650446616365",
+      "expected_result": "NOT_ALLOWED",
+      "request_id": 10
+    },
+    {
+      "name": "delete_built_in",
+      "hex": "060b0464696365",
+      "expected_result": "NOT_ALLOWED",
+      "request_id": 11
     }
   ]
 }

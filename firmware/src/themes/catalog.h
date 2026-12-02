@@ -1,5 +1,6 @@
 // The list of every theme the device can show: the built-in face and d20 first, then the pictures and GIFs
-// listed in /themes/index.json on the LittleFS disk. In Faz 2 the phone app will write that file.
+// listed in /themes/index.json on the LittleFS disk. Uploads and DELETE from the phone change that file
+// (theme_files.h), and then the App calls reloadPictures().
 #pragma once
 #include <ArduinoJson.h>
 #include <LittleFS.h>
@@ -10,16 +11,34 @@
 #include "dice.h"
 #include "face.h"
 #include "picture.h"
+#include "theme_files.h"
 
 class ThemeCatalog {
  public:
+  static constexpr size_t BUILT_IN = 2;  // face and dice, always first
+
   void load() {
     themes_.clear();
     themes_.emplace_back(new Face);
     dice_ = new Dice;
     themes_.emplace_back(dice_);
+    // false = if there is no disk yet, don't format one: better to see the message below
+    mounted_ = LittleFS.begin(false, "/littlefs", 5, "littlefs");
+    if (!mounted_) {
+      Serial.println("LittleFS acilamadi: once 'Upload Filesystem Image' ile resimleri yukle");
+      return;
+    }
     loadPictures();
   }
+
+  // After an upload or a DELETE: the face and the die stay, the pictures are read again from index.json.
+  // Any theme object handed out before is gone afterwards, so the App must leave() the one on screen first.
+  void reloadPictures() {
+    themes_.resize(BUILT_IN);
+    if (mounted_) loadPictures();
+  }
+
+  bool diskReady() const { return mounted_; }
 
   size_t count() const { return themes_.size(); }
   Theme& operator[](size_t index) { return *themes_[index]; }
@@ -43,21 +62,16 @@ class ThemeCatalog {
 
  private:
   void loadPictures() {
-    // false = if there is no disk yet, don't format one: better to see the message below
-    if (!LittleFS.begin(false, "/littlefs", 5, "littlefs")) {
-      Serial.println("LittleFS acilamadi: once 'Upload Filesystem Image' ile resimleri yukle");
-      return;
-    }
-    File file = LittleFS.open(INDEX_PATH);
+    File file = LittleFS.open(themeFiles::INDEX);
     if (!file) {
-      Serial.printf("%s yok: sadece yuz ve zar var\n", INDEX_PATH);
+      Serial.printf("%s yok: sadece yuz ve zar var\n", themeFiles::INDEX);
       return;
     }
     // index.json: {"version": 1, "themes": [{"name": "Luffy", "type": "image", "file": "/themes/...", "thumb": "..."}]}
     JsonDocument index;
     DeserializationError error = deserializeJson(index, file);
     if (error) {
-      Serial.printf("%s okunamadi: %s\n", INDEX_PATH, error.c_str());
+      Serial.printf("%s okunamadi: %s\n", themeFiles::INDEX, error.c_str());
       return;
     }
     for (JsonObject entry : index["themes"].as<JsonArray>()) {
@@ -80,7 +94,7 @@ class ThemeCatalog {
                   (unsigned)(LittleFS.totalBytes() / 1024));
   }
 
-  static constexpr const char* INDEX_PATH = "/themes/index.json";
   std::vector<std::unique_ptr<Theme>> themes_;
   Dice* dice_ = nullptr;  // also owned by themes_
+  bool mounted_ = false;
 };

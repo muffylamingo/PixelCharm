@@ -2,8 +2,11 @@
 // and hands the phone's commands over to the main loop.
 //
 // NimBLE runs in its own FreeRTOS task, next to the Arduino loop: two cooks in one kitchen. If the Bluetooth
-// task touched the themes or the screen while loop() was drawing, they would get in each other's way. So
-// onWrite() only puts the command on a queue (an order rack), and loop() takes it from there.
+// task touched the themes, the screen or the flash while loop() was drawing, they would get in each other's
+// way. So onWrite() only puts what arrived on a queue (an order rack), and loop() takes it from there.
+//
+// Commands, file pieces and "the phone left" all go on the same queue, so loop() sees them in the order they
+// happened: the last piece of a file always comes before the END that follows it.
 #pragma once
 #include <NimBLEDevice.h>
 #include <freertos/FreeRTOS.h>
@@ -24,8 +27,20 @@ constexpr const char* STATUS = "a8cf0004-90ff-4289-a952-96f6af47e3b5";
 
 class BleLink : public NimBLEServerCallbacks, public NimBLECharacteristicCallbacks {
  public:
+  enum class Kind : uint8_t {
+    Command,       // written to Control
+    Piece,         // written to Data: part of a file
+    Disconnected,  // the phone left (no data)
+  };
+
+  struct Packet {
+    Kind kind;
+    uint16_t size;
+    uint8_t data[244];  // the biggest write at an MTU of 247
+  };
+
   void begin(const char* firmwareVersion) {
-    commands_ = xQueueCreate(QUEUE_LENGTH, sizeof(Packet));
+    queue_ = xQueueCreate(QUEUE_LENGTH, sizeof(Packet));
     NimBLEDevice::init(NAME);
     NimBLEDevice::setMTU(PREFERRED_MTU);  // the phone and the device settle on the smaller of their two wishes
 
@@ -62,13 +77,8 @@ class BleLink : public NimBLEServerCallbacks, public NimBLECharacteristicCallbac
     Serial.printf("BLE: '%s' olarak reklam yapiyor\n", NAME);
   }
 
-  // Main loop: takes the next command from the queue. False when none is waiting.
-  bool nextCommand(std::vector<uint8_t>& command) {
-    Packet packet;
-    if (xQueueReceive(commands_, &packet, 0) != pdTRUE) return false;
-    command.assign(packet.data, packet.data + packet.size);
-    return true;
-  }
+  // Main loop: takes the next packet from the queue. False when none is waiting.
+  bool next(Packet& packet) { return xQueueReceive(queue_, &packet, 0) == pdTRUE; }
 
   // Main loop: sends a reply or an event to the phone on the Status characteristic
   void send(const std::vector<uint8_t>& message) {
@@ -97,33 +107,34 @@ class BleLink : public NimBLEServerCallbacks, public NimBLECharacteristicCallbac
   void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int reason) override {
     connected_ = false;
     changed_ = true;
+    Packet packet{Kind::Disconnected, 0, {}};
+    // This one may wait a little for room: loop() must hear about it to throw away a half-received file
+    xQueueSend(queue_, &packet, pdMS_TO_TICKS(100));
     Serial.printf("BLE: baglanti koptu (sebep %d), yeniden reklam\n", reason);
   }
 
   void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override { Serial.printf("BLE: MTU %u bayt\n", mtu); }
 
   void onWrite(NimBLECharacteristic* characteristic, NimBLEConnInfo&) override {
-    if (characteristic == data_) return;  // file pieces: task 2.4
     const NimBLEAttValue& value = characteristic->getValue();
     Packet packet;
+    packet.kind = characteristic == data_ ? Kind::Piece : Kind::Command;
     packet.size = value.size() < sizeof(packet.data) ? value.size() : sizeof(packet.data);
     memcpy(packet.data, value.data(), packet.size);
-    // Don't wait: if loop() is far behind and the rack is full, this command is dropped (the phone times out)
-    if (xQueueSend(commands_, &packet, 0) != pdTRUE) Serial.println("BLE: komut kuyrugu dolu, komut atildi");
+    // Don't wait: if loop() is far behind and the rack is full, this packet is dropped. A dropped command makes
+    // the phone time out; a dropped piece makes the next offset wrong, so the upload ends with OUT_OF_ORDER.
+    if (xQueueSend(queue_, &packet, 0) != pdTRUE) Serial.println("BLE: kuyruk dolu, paket atildi");
   }
 
   // ---------- Settings ----------
 
   static constexpr const char* NAME = "PixelCharm";
   static constexpr uint16_t PREFERRED_MTU = 247;
-  static constexpr size_t QUEUE_LENGTH = 8;
+  // The phone stays at most 8 KB ahead of the last PROGRESS: 8192 / 240 = 35 pieces, plus room for commands.
+  // 48 x 248 bytes = about 12 KB of RAM.
+  static constexpr size_t QUEUE_LENGTH = 48;
 
-  struct Packet {
-    uint16_t size;
-    uint8_t data[244];  // the biggest write at an MTU of 247
-  };
-
-  QueueHandle_t commands_ = nullptr;
+  QueueHandle_t queue_ = nullptr;
   NimBLEServer* server_ = nullptr;
   NimBLECharacteristic* battery_ = nullptr;
   NimBLECharacteristic* control_ = nullptr;

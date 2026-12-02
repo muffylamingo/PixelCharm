@@ -2,7 +2,7 @@
 
 How the phone app and the keychain talk over Bluetooth Low Energy. The firmware (Phase 2.3–2.4) and the app (2.7) both implement this page, and both are tested against the same examples in [`protocol-test-vectors.json`](protocol-test-vectors.json).
 
-Status: designed in Phase 2.2. **Implemented in the firmware:** advertising, Device Information, Battery, INFO, LIST, SET_ACTIVE and the ACTIVE_CHANGED event (2.3). Uploads and DELETE come in 2.4; until then their opcodes get `UNKNOWN_COMMAND`. [`tools/ble_client.py`](../tools/ble_client.py) talks to the device from a computer.
+Status: designed in Phase 2.2. **Implemented in the firmware:** everything on this page except pairing (2.9): advertising, Device Information, Battery, INFO, LIST, SET_ACTIVE (2.3), uploads, DELETE and ABORT (2.4). [`tools/ble_client.py`](../tools/ble_client.py) talks to the device from a computer, including uploads, and can make an upload fail on purpose (`--fault`) to test the error paths.
 
 ## Roles
 
@@ -82,7 +82,7 @@ Everything on Status starts with a byte that says what it is: **`0x81`–`0xDF` 
 +-----------+--------------------------------+
 ```
 
-The offset says where in the file the piece goes. Pieces must arrive in order: a piece whose offset isn't exactly the number of bytes received so far ends the upload with `OUT_OF_ORDER`.
+The offset says where in the file the piece goes. Pieces must arrive in order: a piece whose offset isn't exactly the number of bytes received so far ends the upload at once, with an `UPLOAD_FAILED` event saying `OUT_OF_ORDER`. Pieces that arrive when no upload is running are ignored.
 
 ## Commands
 
@@ -98,6 +98,7 @@ The offset says where in the file the piece goes. Pieces must arrive in order: a
 
 **Theme types** (in LIST): `0` face · `1` d20 · `2` picture (JPEG) · `3` GIF.
 **File types** (in BEGIN): `2` picture (JPEG, 240×240) · `3` GIF (240×240) · `4` thumbnail (JPEG, 64×64) for the theme with the same id.
+**Names** (in BEGIN) are what the menu shows: up to 24 printable ASCII characters. An empty name means "use the id". A thumbnail's name is ignored.
 
 LIST answers as many entries as fit in one notification. If `first + entries < total`, the app asks again with `first + entries`.
 
@@ -107,16 +108,16 @@ LIST answers as many entries as fit in one notification. If `first + entries < t
 |---|---|---|
 | `0x00` | OK | |
 | `0x01` | UNKNOWN_COMMAND | Opcode not in the table |
-| `0x02` | BAD_REQUEST | Too short, bad id, string too long, size 0 |
+| `0x02` | BAD_REQUEST | Too short or too long, bad id, bad name, unknown file type, size 0 |
 | `0x03` | BUSY | BEGIN while another upload is running |
 | `0x04` | NO_SPACE | BEGIN for a file bigger than the free space (minus a 16 KB reserve), or a GIF over 1.5 MB |
 | `0x05` | NOT_FOUND | SET_ACTIVE or DELETE of an id that doesn't exist |
 | `0x06` | CRC_MISMATCH | END: the received bytes don't match the CRC32 from BEGIN |
-| `0x07` | SIZE_MISMATCH | END before all bytes arrived |
-| `0x08` | OUT_OF_ORDER | A file piece with an unexpected offset (sent as the reply to END, and the upload is dropped) |
-| `0x09` | NOT_ALLOWED | DELETE of `face` or `dice`; any command before pairing (from 2.9) |
-| `0x0A` | NO_UPLOAD | END, ABORT or a file piece without a BEGIN |
-| `0x0B` | STORAGE_ERROR | The flash couldn't be written |
+| `0x07` | SIZE_MISMATCH | END before all bytes arrived; or (in `UPLOAD_FAILED`) more bytes than BEGIN announced |
+| `0x08` | OUT_OF_ORDER | In `UPLOAD_FAILED`: a file piece with an unexpected offset |
+| `0x09` | NOT_ALLOWED | BEGIN or DELETE with the id `face` or `dice`; any command before pairing (from 2.9) |
+| `0x0A` | NO_UPLOAD | END or ABORT without a running upload (none was begun, or it already failed) |
+| `0x0B` | STORAGE_ERROR | The flash couldn't be written (reply to BEGIN or END, or in `UPLOAD_FAILED`) |
 
 ## Events
 
@@ -124,6 +125,7 @@ LIST answers as many entries as fit in one notification. If `first + entries < t
 |---|---|---|---|
 | `0xE1` | PROGRESS | `u32` bytes received | During an upload, every 4,096 bytes and at the last byte |
 | `0xE2` | ACTIVE_CHANGED | `string` id | The theme on the device changed, for example with its own buttons |
+| `0xE3` | UPLOAD_FAILED | `u8` result | A file piece ended the upload (`OUT_OF_ORDER`, `SIZE_MISMATCH`, `STORAGE_ERROR`). The device has already deleted the temporary file; the app stops sending and doesn't send END |
 
 ## Uploading a theme
 
@@ -133,8 +135,9 @@ App                                   PixelCharm
  │ ◀── BEGIN reply OK (max piece) ──── │
  │ ── piece @0 ──────────────────────▶ │  write to the temporary file
  │ ── piece @240 ────────────────────▶ │
- │ ◀── PROGRESS 4096 ───────────────── │  every 4 KB
+ │ ◀── PROGRESS 4096 ───────────────── │  every 4 KB, once those bytes are on the flash
  │        ...                          │
+ │ ◀── PROGRESS (size) ─────────────── │  the last byte is stored
  │ ── END ───────────────────────────▶ │  size ok? CRC32 ok?
  │                                     │  rename .upload.tmp → /themes/<id>.jpg, update index.json
  │ ◀── END reply OK ────────────────── │
@@ -142,7 +145,8 @@ App                                   PixelCharm
  │ ◀── SET_ACTIVE reply OK ─────────── │
 ```
 
-- **Flow control.** The app never runs more than **8 KB ahead** of the last PROGRESS. If it does, it waits. This keeps a fast phone from overrunning the flash writes and the BLE buffers.
+- **Flow control.** The app never runs more than **8 KB ahead** of the last PROGRESS. If it does, it waits. This keeps a fast phone from overrunning the flash writes and the BLE buffers. The device keeps up to 48 pieces waiting (about 11 KB), so 8 KB ahead always fits. After the last piece the app waits for the PROGRESS that equals the size, then sends END.
+- **Speed.** Measured from a Windows laptop: a 1 MB GIF took 23 seconds (43 KB/s); a 10 KB picture takes under half a second.
 - **One file at a time.** A theme with a thumbnail is two uploads: the thumbnail (type 4) first, then the picture. The picture's END adds the theme to `index.json`.
 - **Same id again** replaces the old file, but only after the new one passed its CRC. Until then the old one is untouched.
 - **Making it active** is a separate command, so the app decides. The app makes a new theme active right after uploading it.
@@ -156,7 +160,7 @@ App                                   PixelCharm
 | Not enough room | Replies `NO_SPACE` to BEGIN, before any byte is sent | Shows "Yer yok, bir tema silmek ister misin?" |
 | The power goes off during an upload | At the next start, deletes a leftover `.upload.tmp` | — |
 | The active theme gets deleted | Switches to `face` and sends ACTIVE_CHANGED | Updates its screen |
-| A piece is lost (write without response under pressure) | The next offset doesn't match: the upload ends with `OUT_OF_ORDER` | Retries the upload |
+| A piece is lost (write without response under pressure) | The next offset doesn't match: drops the upload and sends `UPLOAD_FAILED` with `OUT_OF_ORDER` | Stops sending, retries the upload |
 | The app sends BEGIN twice | Replies `BUSY` to the second one | Sends ABORT first if it really wants to start over |
 
 ## Checksums

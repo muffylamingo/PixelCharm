@@ -58,6 +58,7 @@ class App {
                     (unsigned long)buttonB_.touchThreshold());
     }
     themes_.load();
+    if (themes_.diskReady()) FileUpload::removeLeftover();
     current_ = themes_.find(settings_.themeId());
     // Bluetooth starts after the sprite: the sprite needs one big piece of RAM, better taken while it is free
     ble_.begin(FIRMWARE_VERSION);
@@ -75,8 +76,12 @@ class App {
     handleButtons(now);
     handleSerialCommands(now);
     handleBleCommands(now);
-    // A still picture isn't redrawn every frame: when the phone comes or goes, draw it again without the old icon
-    if (ble_.connectionChanged() && state_ == State::Theme) themes_[current_].enter(canvas_, now);
+    // A still picture isn't redrawn every frame: when the phone comes or goes, draw it again without the old icon.
+    // leave() first: a GIF holds its file and frame memory until then, and enter() takes new ones.
+    if (ble_.connectionChanged() && state_ == State::Theme) {
+      themes_[current_].leave();
+      themes_[current_].enter(canvas_, now);
+    }
 
     // Draw the current state into the canvas...
     switch (state_) {
@@ -121,16 +126,50 @@ class App {
 
   // ---------- Bluetooth commands ----------
 
-  // Commands the Bluetooth task put on the queue: answer them here, in loop(), where touching the themes is safe
+  // What the Bluetooth task put on the queue: handle it here, in loop(), where touching the themes, the screen
+  // and the flash is safe. Everything waiting is taken at once, so a fast upload doesn't pile up.
   void handleBleCommands(uint32_t now) {
-    std::vector<uint8_t> command;
-    while (ble_.nextCommand(command)) {
-      RemoteControl::Outcome outcome = remote_.handle(command, themes_, current_, FIRMWARE_VERSION, ble_.mtu());
-      if (outcome.reply.empty()) continue;
-      Serial.printf("BLE komut: %s (istek %u) -> sonuc %u, %u bayt cevap\n", outcome.name, command[1],
-                    outcome.reply[2], (unsigned)outcome.reply.size());
-      ble_.send(outcome.reply);  // answer first: drawing a picture takes ~100 ms
-      if (outcome.showTheme >= 0) showTheme(outcome.showTheme, now);
+    BleLink::Packet packet;
+    while (ble_.next(packet)) {
+      switch (packet.kind) {
+        case BleLink::Kind::Piece: {
+          std::vector<uint8_t> progress = remote_.piece(packet.data, packet.size);
+          if (!progress.empty()) ble_.send(progress);
+          break;
+        }
+        case BleLink::Kind::Disconnected:
+          remote_.connectionLost();
+          break;
+        case BleLink::Kind::Command: {
+          std::vector<uint8_t> command(packet.data, packet.data + packet.size);
+          RemoteControl::Outcome outcome = remote_.handle(command, themes_, current_, FIRMWARE_VERSION, ble_.mtu());
+          if (outcome.reply.empty()) break;
+          Serial.printf("BLE komut: %s (istek %u) -> sonuc %u, %u bayt cevap\n", outcome.name, command[1],
+                        outcome.reply[2], (unsigned)outcome.reply.size());
+          ble_.send(outcome.reply);  // answer first: drawing a picture takes ~100 ms
+          if (outcome.themesChanged) reloadThemes(now);
+          if (outcome.showTheme >= 0) showTheme(outcome.showTheme, now);
+          break;
+        }
+      }
+    }
+  }
+
+  // A theme was uploaded, replaced or deleted: read the list again. The theme objects are new afterwards, so the
+  // one on screen is left before and entered again after (a replaced picture shows its new version).
+  void reloadThemes(uint32_t now) {
+    String activeId = themes_[current_].id();
+    if (state_ == State::Theme) themes_[current_].leave();  // a GIF gives its memory back
+    themes_.reloadPictures();
+    int index = themes_.indexOf(activeId);
+    current_ = index >= 0 ? index : 0;
+    if (state_ == State::Menu) state_ = State::Theme;  // the menu's squares are out of date: back to the theme
+    if (state_ == State::Theme) themes_[current_].enter(canvas_, now);
+    Serial.printf("Tema listesi yenilendi: %u tema\n", (unsigned)themes_.count());
+    if (index < 0) {
+      // The theme on screen was deleted: the face takes over, and the phone hears about it
+      settings_.setThemeId(themes_[current_].id());
+      ble_.send(protocol::event(protocol::ACTIVE_CHANGED).string(themes_[current_].id().c_str()).bytes());
     }
   }
 

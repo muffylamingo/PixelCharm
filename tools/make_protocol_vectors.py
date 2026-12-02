@@ -19,7 +19,7 @@ RESULTS = {
     "CRC_MISMATCH": 0x06, "SIZE_MISMATCH": 0x07, "OUT_OF_ORDER": 0x08, "NOT_ALLOWED": 0x09, "NO_UPLOAD": 0x0A,
     "STORAGE_ERROR": 0x0B,
 }
-EVENTS = {"PROGRESS": 0xE1, "ACTIVE_CHANGED": 0xE2}
+EVENTS = {"PROGRESS": 0xE1, "ACTIVE_CHANGED": 0xE2, "UPLOAD_FAILED": 0xE3}
 THEME_TYPES = {"face": 0, "dice": 1, "picture": 2, "gif": 3}
 FILE_TYPES = {"picture": 2, "gif": 3, "thumbnail": 4}
 BASE_UUID = "a8cf{:04x}-90ff-4289-a952-96f6af47e3b5"
@@ -125,6 +125,9 @@ def main():
         message("end_reply", "device", "status", {"opcode": "END", "request_id": 4, "result": "OK"}, reply("END", 4)),
         message("end_reply_crc_mismatch", "device", "status",
                 {"opcode": "END", "request_id": 4, "result": "CRC_MISMATCH"}, reply("END", 4, "CRC_MISMATCH")),
+        # A piece with the wrong offset: the device drops the upload at once and says why
+        message("upload_failed_event", "device", "status", {"event": "UPLOAD_FAILED", "result": "OUT_OF_ORDER"},
+                event("UPLOAD_FAILED", u8(RESULTS["OUT_OF_ORDER"]))),
     ]
 
     # Writes the device must refuse, and the result it must answer with
@@ -136,6 +139,13 @@ def main():
                                                       + string("Luffy")).hex(),
          "expected_result": "BAD_REQUEST", "request_id": 7},
         {"name": "end_without_begin", "hex": command("END", 8).hex(), "expected_result": "NO_UPLOAD", "request_id": 8},
+        {"name": "abort_without_begin", "hex": command("ABORT", 9).hex(), "expected_result": "NO_UPLOAD",
+         "request_id": 9},
+        {"name": "begin_built_in_id", "hex": command("BEGIN", 10, u8(2) + u32(100) + u32(0) + string("face")
+                                                     + string("Face")).hex(),
+         "expected_result": "NOT_ALLOWED", "request_id": 10},
+        {"name": "delete_built_in", "hex": command("DELETE", 11, string("dice")).hex(), "expected_result": "NOT_ALLOWED",
+         "request_id": 11},
     ]
 
     vectors = {

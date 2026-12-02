@@ -1,6 +1,6 @@
-// Answers the phone's commands (docs/protocol.md). It only reads the command, looks at the themes and builds
-// the reply; actually switching the screen is left to the App, which owns the screen.
-// Task 2.3: INFO, LIST and SET_ACTIVE. Uploading and deleting (BEGIN, END, DELETE, ABORT) come in task 2.4.
+// Answers the phone's commands (docs/protocol.md). It reads the command, looks at the themes, writes uploaded
+// files and builds the reply; switching the screen and reloading the theme list are left to the App, which
+// owns the screen.
 #pragma once
 #include <LittleFS.h>
 
@@ -9,17 +9,26 @@
 
 #include "../ble/protocol.h"
 #include "../themes/catalog.h"
+#include "../themes/theme_files.h"
+#include "file_upload.h"
 
 class RemoteControl {
  public:
   struct Outcome {
-    std::vector<uint8_t> reply;  // empty: nothing to send back (a write too short to even have a request id)
-    int showTheme = -1;          // 0 or more: the App should switch to this theme
-    const char* name = "?";      // the command's name, for the Serial log
+    std::vector<uint8_t> reply;   // empty: nothing to send back (a write too short to even have a request id)
+    int showTheme = -1;           // 0 or more: the App should switch to this theme
+    bool themesChanged = false;   // a theme was added, replaced or deleted: read the list again
+    const char* name = "?";       // the command's name, for the Serial log
   };
 
+  // A file piece from the Data characteristic. Returns a PROGRESS event to send, or nothing.
+  std::vector<uint8_t> piece(const uint8_t* data, size_t size) { return upload_.piece(data, size); }
+
+  // The phone left: a half-received file is thrown away (docs/protocol.md, "What happens when something goes wrong")
+  void connectionLost() { upload_.abort("baglanti koptu"); }
+
   Outcome handle(const std::vector<uint8_t>& command, const ThemeCatalog& themes, size_t current, const char* firmware,
-                 uint16_t mtu) const {
+                 uint16_t mtu) {
     Outcome outcome;
     if (command.size() < 2) return outcome;  // no request id to answer to
     uint8_t opcode = command[0], requestId = command[1];
@@ -37,6 +46,28 @@ class RemoteControl {
       case protocol::SET_ACTIVE:
         outcome.name = "SET_ACTIVE";
         outcome.reply = setActive(requestId, arguments, themes, outcome.showTheme);
+        break;
+      case protocol::BEGIN:
+        outcome.name = "BEGIN";
+        outcome.reply = begin(requestId, arguments, mtu);
+        break;
+      case protocol::END: {
+        outcome.name = "END";
+        protocol::Result result = arguments.atEnd() ? upload_.end(outcome.themesChanged) : protocol::BAD_REQUEST;
+        outcome.reply = protocol::reply(protocol::END, requestId, result).bytes();
+        break;
+      }
+      case protocol::ABORT: {
+        outcome.name = "ABORT";
+        protocol::Result result = !arguments.atEnd()            ? protocol::BAD_REQUEST
+                                  : upload_.abort("telefon ABORT") ? protocol::OK
+                                                                   : protocol::NO_UPLOAD;
+        outcome.reply = protocol::reply(protocol::ABORT, requestId, result).bytes();
+        break;
+      }
+      case protocol::DELETE:
+        outcome.name = "DELETE";
+        outcome.reply = remove(requestId, arguments, themes, outcome.themesChanged);
         break;
       default:
         outcome.reply = protocol::reply(opcode, requestId, protocol::UNKNOWN_COMMAND).bytes();
@@ -92,4 +123,56 @@ class RemoteControl {
     showTheme = index;
     return protocol::reply(protocol::SET_ACTIVE, requestId, protocol::OK).bytes();
   }
+
+  static bool isBuiltIn(const std::string& id) { return id == "face" || id == "dice"; }
+
+  // Names are shown in the menu with the device's ASCII fonts
+  static bool isValidName(const std::string& name) {
+    if (name.size() > MAX_NAME_LENGTH) return false;
+    for (char c : name) {
+      if (c < 0x20 || c > 0x7E) return false;
+    }
+    return true;
+  }
+
+  std::vector<uint8_t> begin(uint8_t requestId, protocol::Reader& arguments, uint16_t mtu) {
+    uint8_t type = arguments.u8();
+    uint32_t size = arguments.u32();
+    uint32_t crc = arguments.u32();
+    std::string id = arguments.string();
+    std::string name = arguments.string();
+    bool known = type == protocol::TYPE_PICTURE || type == protocol::TYPE_GIF || type == protocol::TYPE_THUMBNAIL;
+    protocol::Result result = protocol::OK;
+    if (!arguments.ok() || !arguments.atEnd() || !known || size == 0 || !protocol::isValidId(id) || !isValidName(name)) {
+      result = protocol::BAD_REQUEST;
+    } else if (isBuiltIn(id)) {
+      result = protocol::NOT_ALLOWED;  // the face and the die aren't files
+    } else {
+      result = upload_.begin(type, size, crc, id.c_str(), name.empty() ? id.c_str() : name.c_str());
+    }
+    protocol::Writer reply = protocol::reply(protocol::BEGIN, requestId, result);
+    // The largest piece: what fits in one write (MTU - 3) after the 4-byte offset
+    if (result == protocol::OK) reply.u16(mtu - 3 - 4);
+    return reply.bytes();
+  }
+
+  static std::vector<uint8_t> remove(uint8_t requestId, protocol::Reader& arguments, const ThemeCatalog& themes,
+                                     bool& themesChanged) {
+    std::string id = arguments.string();
+    protocol::Result result = protocol::OK;
+    if (!arguments.ok() || !arguments.atEnd() || !protocol::isValidId(id)) {
+      result = protocol::BAD_REQUEST;
+    } else if (isBuiltIn(id)) {
+      result = protocol::NOT_ALLOWED;
+    } else if (themes.indexOf(id.c_str()) < 0 || !themeFiles::removePicture(id.c_str())) {
+      result = protocol::NOT_FOUND;
+    } else {
+      themesChanged = true;
+      Serial.printf("Tema silindi: %s\n", id.c_str());
+    }
+    return protocol::reply(protocol::DELETE, requestId, result).bytes();
+  }
+
+  static constexpr size_t MAX_NAME_LENGTH = 24;
+  FileUpload upload_;
 };

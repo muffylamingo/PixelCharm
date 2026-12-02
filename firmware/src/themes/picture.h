@@ -104,6 +104,7 @@ class GifTheme : public PictureTheme {
   uint8_t type() const override { return 3; }
 
   void enter(LGFX_Sprite& canvas, uint32_t now) override {
+    leave();  // entered twice without a leave() in between: give the old memory back instead of losing it
     canvas.fillScreen(TFT_BLACK);
     uint32_t startUs = micros();
     size_t size = 0;
