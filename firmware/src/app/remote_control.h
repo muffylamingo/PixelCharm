@@ -124,31 +124,12 @@ class RemoteControl {
     return protocol::reply(protocol::SET_ACTIVE, requestId, protocol::OK).bytes();
   }
 
-  static bool isBuiltIn(const std::string& id) { return id == "face" || id == "dice"; }
-
-  // Names are shown in the menu with the device's ASCII fonts
-  static bool isValidName(const std::string& name) {
-    if (name.size() > MAX_NAME_LENGTH) return false;
-    for (char c : name) {
-      if (c < 0x20 || c > 0x7E) return false;
-    }
-    return true;
-  }
-
   std::vector<uint8_t> begin(uint8_t requestId, protocol::Reader& arguments, uint16_t mtu) {
-    uint8_t type = arguments.u8();
-    uint32_t size = arguments.u32();
-    uint32_t crc = arguments.u32();
-    std::string id = arguments.string();
-    std::string name = arguments.string();
-    bool known = type == protocol::TYPE_PICTURE || type == protocol::TYPE_GIF || type == protocol::TYPE_THUMBNAIL;
-    protocol::Result result = protocol::OK;
-    if (!arguments.ok() || !arguments.atEnd() || !known || size == 0 || !protocol::isValidId(id) || !isValidName(name)) {
-      result = protocol::BAD_REQUEST;
-    } else if (isBuiltIn(id)) {
-      result = protocol::NOT_ALLOWED;  // the face and the die aren't files
-    } else {
-      result = upload_.begin(type, size, crc, id.c_str(), name.empty() ? id.c_str() : name.c_str());
+    protocol::BeginRequest request;
+    protocol::Result result = protocol::parseBegin(arguments, request);
+    if (result == protocol::OK) {
+      const std::string& name = request.name.empty() ? request.id : request.name;
+      result = upload_.begin(request.type, request.size, request.crc, request.id.c_str(), name.c_str());
     }
     protocol::Writer reply = protocol::reply(protocol::BEGIN, requestId, result);
     // The largest piece: what fits in one write (MTU - 3) after the 4-byte offset
@@ -162,7 +143,7 @@ class RemoteControl {
     protocol::Result result = protocol::OK;
     if (!arguments.ok() || !arguments.atEnd() || !protocol::isValidId(id)) {
       result = protocol::BAD_REQUEST;
-    } else if (isBuiltIn(id)) {
+    } else if (protocol::isBuiltIn(id)) {
       result = protocol::NOT_ALLOWED;
     } else if (themes.indexOf(id.c_str()) < 0 || !themeFiles::removePicture(id.c_str())) {
       result = protocol::NOT_FOUND;
@@ -173,6 +154,5 @@ class RemoteControl {
     return protocol::reply(protocol::DELETE, requestId, result).bytes();
   }
 
-  static constexpr size_t MAX_NAME_LENGTH = 24;
   FileUpload upload_;
 };

@@ -159,4 +159,42 @@ inline bool isValidId(const std::string& id) {
   return true;
 }
 
+// The face and the die are drawn by code, not files: they can't be uploaded over or deleted
+inline bool isBuiltIn(const std::string& id) { return id == "face" || id == "dice"; }
+
+// Theme names are shown in the menu with the device's fonts: up to 24 printable ASCII characters
+constexpr size_t MAX_NAME_LENGTH = 24;
+inline bool isValidName(const std::string& name) {
+  if (name.size() > MAX_NAME_LENGTH) return false;
+  for (char c : name) {
+    if (c < 0x20 || c > 0x7E) return false;
+  }
+  return true;
+}
+
+// BEGIN's arguments, read and checked. Everything that doesn't need the device's state is checked here;
+// free space and "is another upload running?" are up to the caller.
+struct BeginRequest {
+  uint8_t type = 0;
+  uint32_t size = 0;
+  uint32_t crc = 0;
+  std::string id;
+  std::string name;
+};
+
+inline Result parseBegin(Reader& arguments, BeginRequest& begin) {
+  begin.type = arguments.u8();
+  begin.size = arguments.u32();
+  begin.crc = arguments.u32();
+  begin.id = arguments.string();
+  begin.name = arguments.string();
+  bool knownType = begin.type == TYPE_PICTURE || begin.type == TYPE_GIF || begin.type == TYPE_THUMBNAIL;
+  if (!arguments.ok() || !arguments.atEnd() || !knownType || begin.size == 0 || !isValidId(begin.id) ||
+      !isValidName(begin.name)) {
+    return BAD_REQUEST;
+  }
+  if (isBuiltIn(begin.id)) return NOT_ALLOWED;
+  return OK;
+}
+
 }  // namespace protocol

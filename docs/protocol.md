@@ -169,4 +169,4 @@ App                                   PixelCharm
 
 ## Test vectors
 
-[`protocol-test-vectors.json`](protocol-test-vectors.json) lists messages as fields and as the exact bytes (hex) they become, plus CRC32 examples. It is made by [`tools/make_protocol_vectors.py`](../tools/make_protocol_vectors.py), a small reference encoder. The firmware's and the app's tests must turn the same fields into the same bytes, and the same bytes back into the same fields.
+[`protocol-test-vectors.json`](protocol-test-vectors.json) lists messages as fields and as the exact bytes (hex) they become, plus CRC32 examples. It is made by [`tools/make_protocol_vectors.py`](../tools/make_protocol_vectors.py), a small reference encoder. The firmware's and the app's tests must turn the same fields into the same bytes, and the same bytes back into the same fields. The firmware's side: [`firmware/test/test_protocol`](../firmware/test/test_protocol/test_protocol.cpp), run with `pio test -e native`.
