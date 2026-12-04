@@ -2,7 +2,9 @@
 
 The PixelCharm phone app: finds the keychain over Bluetooth Low Energy, connects and (from task 2.8 on) sends it themes. React Native with [Expo](https://expo.dev) SDK 58 and TypeScript, Android first.
 
-Status (task 2.6): scans for keychains, connects with an MTU of 247 and shows the firmware version, model, MTU and the battery level, which updates live through BLE notifications.
+Status (task 2.6): scans for keychains, connects with an MTU of 247 and shows the firmware version, model, MTU and the battery level, which updates live through BLE notifications. Tested on a Redmi Note 12 (Android 15) with the real keychain, including the keychain restarting while connected.
+
+What the screen shows follows the connection state: while connected it shows the keychain, otherwise the list. There is no separate screen to navigate to and back from, so a dropped connection can't leave the navigation in a wrong place.
 
 ## Run it on a phone
 
@@ -28,12 +30,17 @@ npm run android
 
 builds the development build, installs it and starts Metro. (No working USB port? Android 11+ can do the same over Wi-Fi: Developer options → *Wireless debugging* → pair with code, then `adb pair <ip:port>` and `adb connect <ip:port>`.)
 
-> **Windows: build the native part from a short folder.** The native C++ build (react-native-reanimated, pulled in by expo-router) fails with `ninja: error: mkdir(...): No such file or directory` when the project lives in a long folder: the project's path appears twice in the object file paths, which then pass Windows' 260-character limit. A drive mapping (`subst`) doesn't help, because Node resolves it back to the long path. What works is a second checkout in a short folder, used only for native builds:
-> ```powershell
-> git worktree add --detach C:\pcb      # once; later: git -C C:\pcb checkout --detach <branch>
-> cd C:\pcb\app; npm ci; npm run android -- --no-bundler
-> ```
-> Then run Metro from your usual folder (`npm start`): the development build loads the JavaScript from there. Only a native change (a new native library, `app.json`) needs another build in `C:\pcb`. The first build downloads the Android build tools and takes a while; later ones are quick. After that, `npm start` is enough as long as the native part doesn't change (a new native library or a change in `app.json` needs `npm run android` again).
+- **Xiaomi / Redmi (HyperOS, MIUI):** installing from the computer fails with `INSTALL_FAILED_USER_RESTRICTED` unless *Install via USB* is on in Developer options, which needs a Mi account. Without one, copy the APK to the phone (`adb push android\app\build\outputs\apk\debug\app-debug.apk /sdcard/Download/`) and install it from the Files app.
+- **Don't start Metro with `CI=1`.** In CI mode Metro doesn't watch the files: the phone keeps getting the code from when Metro started, and Fast Refresh silently does nothing.
+
+> **Windows: turn on long paths.** The native C++ build (react-native-reanimated and react-native-gesture-handler, pulled in by expo-router) fails with `ninja: error: mkdir(...): No such file or directory`: its object file paths contain the project's path twice and reach ~300 characters, past Windows' 260-character limit. Even a short folder isn't enough, because the libraries' own folders are deep. Two things fix it:
+> 1. Long path support, once, in an administrator PowerShell:
+>    ```powershell
+>    New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force
+>    ```
+> 2. A ninja that knows about long paths (1.12 or later). The Android SDK's CMake 3.22.1 comes with ninja 1.10.2: replace `%LOCALAPPDATA%\Android\Sdk\cmake\3.22.1\bin\ninja.exe` with `ninja.exe` from [ninja-win.zip](https://github.com/ninja-build/ninja/releases) (keep the old one as a backup).
+>
+> Then stop old Gradle daemons (`android\gradlew --stop`) and build again. A drive mapping (`subst`) does not help: Node resolves it back to the long path and Gradle sees the project in two places. The first build downloads the Android build tools and takes a while; later ones are quick. After that, `npm start` is enough as long as the native part doesn't change (a new native library or a change in `app.json` needs `npm run android` again).
 
 ## Checks
 
@@ -48,8 +55,9 @@ npm run doctor      # Expo's project checks
 src/
 ├── app/                 screens (expo-router: each file is a screen)
 │   ├── _layout.tsx      the frame: title bar + the shared connection
-│   ├── index.tsx        "Cihazlar": scan and connect
-│   └── device.tsx       the connected keychain: firmware, MTU, battery
+│   └── index.tsx        "Cihazlar": scan and connect; shows DeviceView while connected
+├── components/
+│   └── DeviceView.tsx   the connected keychain: firmware, MTU, battery; back button disconnects
 ├── ble/                 everything Bluetooth; screens never touch react-native-ble-plx directly
 │   ├── uuids.ts         service and characteristic UUIDs, as in docs/protocol.md
 │   ├── pixelcharm.ts    scan, connect, read device info, watch the battery, Turkish error texts

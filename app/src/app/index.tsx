@@ -1,11 +1,14 @@
-// "Cihazlar": scan for keychains nearby and connect to one
-import { router } from 'expo-router';
+// "Cihazlar": scan for keychains nearby and connect to one. While one is connected, this screen shows it instead
+// of the list. What it shows follows the connection state (UI = f(state)): when the connection drops, the list is
+// back by itself, with nothing to navigate back from.
+import { Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { State } from 'react-native-ble-plx';
 
 import { requestBluetoothPermissions } from '@/ble/permissions';
 import { FoundDevice, scanForPixelCharms, watchBluetoothState } from '@/ble/pixelcharm';
+import { DeviceView } from '@/components/DeviceView';
 import { useDevice } from '@/state/DeviceContext';
 import { Colors, useColors } from '@/ui/theme';
 
@@ -14,7 +17,7 @@ const SCAN_SECONDS = 10;
 export default function DevicesScreen() {
   const colors = useColors();
   const styles = makeStyles(colors);
-  const { connectTo, connectingId, error, clearError } = useDevice();
+  const { device, connectTo, disconnectNow, connectingId, error, clearError } = useDevice();
 
   const [bluetooth, setBluetooth] = useState<State>(State.Unknown);
   const [scanning, setScanning] = useState(false);
@@ -65,14 +68,24 @@ export default function DevicesScreen() {
     }, SCAN_SECONDS * 1000);
   }
 
-  async function choose(device: FoundDevice) {
+  async function choose(found: FoundDevice) {
     stopScan();
-    if (await connectTo(device)) router.push('/device');
+    await connectTo(found); // on success the context has a device, and this screen shows it
+  }
+
+  if (device) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'PixelCharm' }} />
+        <DeviceView device={device} onDisconnect={disconnectNow} />
+      </>
+    );
   }
 
   const message = error ?? scanError;
   return (
     <View style={styles.screen}>
+      <Stack.Screen options={{ title: 'Cihazlar' }} />
       <Text style={styles.status}>
         {bluetooth === State.PoweredOn ? 'Bluetooth açık' : bluetooth === State.PoweredOff ? 'Bluetooth kapalı' : 'Bluetooth durumu: ' + bluetooth}
       </Text>

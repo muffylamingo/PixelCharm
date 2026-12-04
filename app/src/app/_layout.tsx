@@ -1,5 +1,5 @@
 // The frame around every screen: the shared keychain connection and the title bar.
-// expo-router turns each file in this folder into a screen: index.tsx is "/", device.tsx is "/device".
+// expo-router turns each file in this folder into a screen: index.tsx is "/".
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
@@ -19,7 +19,6 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen name="index" options={{ title: 'Cihazlar' }} />
-        <Stack.Screen name="device" options={{ title: 'PixelCharm' }} />
       </Stack>
     </DeviceProvider>
   );

@@ -1,24 +1,28 @@
-// The connected keychain: what it is, its firmware, the agreed MTU and its battery (live, via notify)
-import { Redirect, router } from 'expo-router';
+// The connected keychain: what it is, its firmware, the agreed MTU and its battery (live, via notify).
+// Shown by the "Cihazlar" screen while a keychain is connected; when the connection goes, the screen shows the list
+// again by itself, because what it shows is decided by the connection state (no navigation to undo).
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { Device } from 'react-native-ble-plx';
 
 import { describeError, DeviceInfo, readBattery, readDeviceInfo, watchBattery } from '@/ble/pixelcharm';
-import { useDevice } from '@/state/DeviceContext';
 import { Colors, useColors } from '@/ui/theme';
 
-export default function DeviceScreen() {
+type Props = {
+  device: Device;
+  onDisconnect: () => void;
+};
+
+export function DeviceView({ device, onDisconnect }: Props) {
   const colors = useColors();
   const styles = makeStyles(colors);
-  const { device, disconnectNow } = useDevice();
 
   const [info, setInfo] = useState<DeviceInfo | null>(null);
   const [battery, setBattery] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!device) return;
-    let active = true; // reads that finish after the screen closed must not set state any more
+    let active = true; // reads that finish after the view closed must not set state any more
     (async () => {
       try {
         const deviceInfo = await readDeviceInfo(device);
@@ -31,7 +35,7 @@ export default function DeviceScreen() {
       }
     })();
     // Notify: the keychain tells us when the battery changes, we don't keep asking. The cleanup unsubscribes,
-    // otherwise the subscription would outlive the screen (a leak, like the GIF in task 2.4).
+    // otherwise the subscription would outlive the view (a leak, like the GIF in task 2.4).
     const subscription = watchBattery(device, setBattery);
     return () => {
       active = false;
@@ -39,13 +43,14 @@ export default function DeviceScreen() {
     };
   }, [device]);
 
-  // The connection dropped (or was never there): back to the list, which shows why
-  if (!device) return <Redirect href="/" />;
-
-  async function leave() {
-    await disconnectNow();
-    router.back();
-  }
+  // The phone's back button disconnects instead of leaving the app
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onDisconnect();
+      return true; // handled
+    });
+    return () => subscription.remove();
+  }, [onDisconnect]);
 
   return (
     <View style={styles.screen}>
@@ -75,7 +80,7 @@ export default function DeviceScreen() {
         )}
       </View>
 
-      <Pressable style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={leave}>
+      <Pressable style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} onPress={onDisconnect}>
         <Text style={styles.buttonText}>Bağlantıyı kes</Text>
       </Pressable>
     </View>
