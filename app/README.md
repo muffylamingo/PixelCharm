@@ -26,7 +26,14 @@ Then:
 npm run android
 ```
 
-builds the development build, installs it and starts Metro. The first build downloads the Android build tools and takes a while; later ones are quick. After that, `npm start` is enough as long as the native part doesn't change (a new native library or a change in `app.json` needs `npm run android` again).
+builds the development build, installs it and starts Metro. (No working USB port? Android 11+ can do the same over Wi-Fi: Developer options → *Wireless debugging* → pair with code, then `adb pair <ip:port>` and `adb connect <ip:port>`.)
+
+> **Windows: build the native part from a short folder.** The native C++ build (react-native-reanimated, pulled in by expo-router) fails with `ninja: error: mkdir(...): No such file or directory` when the project lives in a long folder: the project's path appears twice in the object file paths, which then pass Windows' 260-character limit. A drive mapping (`subst`) doesn't help, because Node resolves it back to the long path. What works is a second checkout in a short folder, used only for native builds:
+> ```powershell
+> git worktree add --detach C:\pcb      # once; later: git -C C:\pcb checkout --detach <branch>
+> cd C:\pcb\app; npm ci; npm run android -- --no-bundler
+> ```
+> Then run Metro from your usual folder (`npm start`): the development build loads the JavaScript from there. Only a native change (a new native library, `app.json`) needs another build in `C:\pcb`. The first build downloads the Android build tools and takes a while; later ones are quick. After that, `npm start` is enough as long as the native part doesn't change (a new native library or a change in `app.json` needs `npm run android` again).
 
 ## Checks
 
