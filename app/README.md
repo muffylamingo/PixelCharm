@@ -2,7 +2,7 @@
 
 The PixelCharm phone app: finds the keychain over Bluetooth Low Energy, connects and (from task 2.8 on) sends it themes. React Native with [Expo](https://expo.dev) SDK 58 and TypeScript, Android first.
 
-Status (task 2.6): scans for keychains, connects with an MTU of 247 and shows the firmware version, model, MTU and the battery level, which updates live through BLE notifications. Tested on a Redmi Note 12 (Android 15) with the real keychain, including the keychain restarting while connected.
+Status (tasks 2.6–2.7): scans for keychains, connects with an MTU of 247 and shows the firmware version, model, MTU and the battery level, which updates live through BLE notifications. Over our own protocol it asks the keychain for its themes and free space (INFO) and follows the active theme as it changes, also with the keychain's own buttons (ACTIVE_CHANGED). Tested on a Redmi Note 12 (Android 15) with the real keychain, including the keychain restarting while connected.
 
 What the screen shows follows the connection state: while connected it shows the keychain, otherwise the list. There is no separate screen to navigate to and back from, so a dropped connection can't leave the navigation in a wrong place.
 
@@ -45,9 +45,12 @@ builds the development build, installs it and starts Metro. (No working USB port
 ## Checks
 
 ```powershell
+npm test            # Jest: the protocol layer against docs/protocol-test-vectors.json
 npm run typecheck   # TypeScript
 npm run doctor      # Expo's project checks
 ```
+
+The tests in [`src/protocol/__tests__`](src/protocol/__tests__/protocol.test.ts) use the same examples as the firmware's tests: every message the app sends must come out of its encoders byte for byte, and every message the keychain sends must be read back into the same fields. If the two sides ever disagree, one of the two test runs fails.
 
 ## How the code is organised
 
@@ -58,8 +61,15 @@ src/
 │   └── index.tsx        "Cihazlar": scan and connect; shows DeviceView while connected
 ├── components/
 │   └── DeviceView.tsx   the connected keychain: firmware, MTU, battery; back button disconnects
+├── protocol/            the bytes of docs/protocol.md, plain TypeScript with no Bluetooth in it (tested)
+│   ├── codes.ts         opcodes, results, events, types: the numbers of firmware/src/ble/protocol.h
+│   ├── bytes.ts         Writer and Reader (little-endian, length-prefixed ASCII strings)
+│   ├── messages.ts      commands, file pieces, decoding replies and events
+│   ├── crc32.ts         the upload checksum
+│   └── text.ts          theme id and name rules, Turkish letters -> ASCII
 ├── ble/                 everything Bluetooth; screens never touch react-native-ble-plx directly
 │   ├── uuids.ts         service and characteristic UUIDs, as in docs/protocol.md
+│   ├── client.ts        sends commands, matches replies by request id, passes events on
 │   ├── pixelcharm.ts    scan, connect, read device info, watch the battery, Turkish error texts
 │   ├── permissions.ts   Android's Bluetooth permissions
 │   └── base64.ts        ble-plx's base64 values <-> bytes
@@ -70,5 +80,3 @@ src/
 ```
 
 `android/` and `ios/` are not in git: `expo prebuild` makes them from `app.json` and the libraries' config plugins (the Bluetooth permissions come from react-native-ble-plx's plugin), so they can always be made again.
-
-The protocol layer (`src/protocol/`, building and reading the messages, with tests against [`docs/protocol-test-vectors.json`](../docs/protocol-test-vectors.json)) comes in task 2.7.

@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Device } from 'react-native-ble-plx';
 
+import { PixelCharmClient } from '@/ble/client';
 import { describeError, DeviceInfo, readBattery, readDeviceInfo, watchBattery } from '@/ble/pixelcharm';
+import type { InfoReply } from '@/protocol';
 import { Colors, useColors } from '@/ui/theme';
 
 type Props = {
@@ -20,6 +22,32 @@ export function DeviceView({ device, onDisconnect }: Props) {
   const [info, setInfo] = useState<DeviceInfo | null>(null);
   const [battery, setBattery] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [keychain, setKeychain] = useState<InfoReply | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [protocolError, setProtocolError] = useState<string | null>(null);
+
+  // Our own protocol (docs/protocol.md): INFO once, then follow ACTIVE_CHANGED, so the screen follows the
+  // keychain's own buttons too
+  useEffect(() => {
+    const client = new PixelCharmClient(device);
+    let active = true;
+    client
+      .info()
+      .then((info) => {
+        if (!active) return;
+        setKeychain(info);
+        setActiveId(info.activeId);
+      })
+      .catch((e: Error) => active && setProtocolError(describeError(e)));
+    const stopListening = client.onEvent((event) => {
+      if (event.event === 'ACTIVE_CHANGED') setActiveId(event.id);
+    });
+    return () => {
+      active = false;
+      stopListening();
+      client.close();
+    };
+  }, [device]);
 
   useEffect(() => {
     let active = true; // reads that finish after the view closed must not set state any more
@@ -63,6 +91,25 @@ export function DeviceView({ device, onDisconnect }: Props) {
         <Text style={styles.label}>Pil</Text>
         <Text style={styles.big}>{battery === null ? '…' : `%${battery}`}</Text>
         <Text style={styles.muted}>Prototipte sabit %100, gerçek ölçüm Faz 4'te</Text>
+      </View>
+
+      <View style={styles.card}>
+        {keychain ? (
+          <>
+            <Row label="Aktif tema" value={activeId ?? '?'} styles={styles} />
+            <Row label="Tema sayısı" value={String(keychain.themeCount)} styles={styles} />
+            <Row
+              label="Boş alan"
+              value={`${Math.round(keychain.freeBytes / 1024)} / ${Math.round(keychain.totalBytes / 1024)} KB`}
+              styles={styles}
+            />
+            <Row label="Protokol" value={`v${keychain.protocolVersion}`} styles={styles} />
+          </>
+        ) : protocolError ? (
+          <Text style={styles.error}>{protocolError}</Text>
+        ) : (
+          <ActivityIndicator color={colors.accent} />
+        )}
       </View>
 
       <View style={styles.card}>

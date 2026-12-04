@@ -7,8 +7,12 @@
     "start": "expo start --dev-client",
     "android": "expo run:android",
     "prebuild": "expo prebuild --platform android --clean",
+    "test": "jest",
     "typecheck": "tsc --noEmit",
     "doctor": "npx expo-doctor"
+  },
+  "jest": {
+    "preset": "jest-expo"
   },
   "dependencies": {
     "expo": "~58.1.1",
@@ -26,7 +30,10 @@
     "react-native-screens": "~4.30.1"
   },
   "devDependencies": {
+    "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.16",
     "typescript": "~6.0.3"
   }
 }
