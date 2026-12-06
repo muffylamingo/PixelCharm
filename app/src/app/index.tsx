@@ -1,7 +1,6 @@
-// "Cihazlar": scan for keychains nearby and connect to one. While one is connected, this screen shows it instead
+// "Cihaz": scan for keychains nearby and connect to one. While one is connected, this screen shows it instead
 // of the list. What it shows follows the connection state (UI = f(state)): when the connection drops, the list is
 // back by itself, with nothing to navigate back from.
-import { Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { State } from 'react-native-ble-plx';
@@ -73,19 +72,11 @@ export default function DevicesScreen() {
     await connectTo(found); // on success the context has a device, and this screen shows it
   }
 
-  if (device) {
-    return (
-      <>
-        <Stack.Screen options={{ title: 'PixelCharm' }} />
-        <DeviceView device={device} onDisconnect={disconnectNow} />
-      </>
-    );
-  }
+  if (device) return <DeviceView device={device} onDisconnect={disconnectNow} />;
 
   const message = error ?? scanError;
   return (
     <View style={styles.screen}>
-      <Stack.Screen options={{ title: 'Cihazlar' }} />
       <Text style={styles.status}>
         {bluetooth === State.PoweredOn ? 'Bluetooth açık' : bluetooth === State.PoweredOff ? 'Bluetooth kapalı' : 'Bluetooth durumu: ' + bluetooth}
       </Text>

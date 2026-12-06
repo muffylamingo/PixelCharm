@@ -1,13 +1,13 @@
 // The connected keychain: what it is, its firmware, the agreed MTU and its battery (live, via notify).
 // Shown by the "Cihazlar" screen while a keychain is connected; when the connection goes, the screen shows the list
 // again by itself, because what it shows is decided by the connection state (no navigation to undo).
-import { useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Device } from 'react-native-ble-plx';
 
-import { PixelCharmClient } from '@/ble/client';
 import { describeError, DeviceInfo, readBattery, readDeviceInfo, watchBattery } from '@/ble/pixelcharm';
-import type { InfoReply } from '@/protocol';
+import { useDevice } from '@/state/DeviceContext';
 import { Colors, useColors } from '@/ui/theme';
 
 type Props = {
@@ -22,32 +22,8 @@ export function DeviceView({ device, onDisconnect }: Props) {
   const [info, setInfo] = useState<DeviceInfo | null>(null);
   const [battery, setBattery] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [keychain, setKeychain] = useState<InfoReply | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [protocolError, setProtocolError] = useState<string | null>(null);
-
-  // Our own protocol (docs/protocol.md): INFO once, then follow ACTIVE_CHANGED, so the screen follows the
-  // keychain's own buttons too
-  useEffect(() => {
-    const client = new PixelCharmClient(device);
-    let active = true;
-    client
-      .info()
-      .then((info) => {
-        if (!active) return;
-        setKeychain(info);
-        setActiveId(info.activeId);
-      })
-      .catch((e: Error) => active && setProtocolError(describeError(e)));
-    const stopListening = client.onEvent((event) => {
-      if (event.event === 'ACTIVE_CHANGED') setActiveId(event.id);
-    });
-    return () => {
-      active = false;
-      stopListening();
-      client.close();
-    };
-  }, [device]);
+  // Our own protocol (INFO, and ACTIVE_CHANGED for the keychain's own buttons), kept by DeviceContext
+  const { info: keychain, activeId, error: protocolError } = useDevice();
 
   useEffect(() => {
     let active = true; // reads that finish after the view closed must not set state any more
@@ -71,14 +47,17 @@ export function DeviceView({ device, onDisconnect }: Props) {
     };
   }, [device]);
 
-  // The phone's back button disconnects instead of leaving the app
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      onDisconnect();
-      return true; // handled
-    });
-    return () => subscription.remove();
-  }, [onDisconnect]);
+  // The phone's back button disconnects instead of leaving the app, but only while this tab is on screen
+  // (the other tabs stay mounted in the background; there, back should just go back)
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        onDisconnect();
+        return true; // handled
+      });
+      return () => subscription.remove();
+    }, [onDisconnect]),
+  );
 
   return (
     <View style={styles.screen}>

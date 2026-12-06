@@ -31,7 +31,8 @@
           "modes": [],
           "bluetoothAlwaysPermission": "PixelCharm anahtarlığını bulmak ve ona tema göndermek için Bluetooth kullanılır."
         }
-      ]
+      ],
+      "expo-asset"
     ]
   }
 }

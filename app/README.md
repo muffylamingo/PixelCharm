@@ -2,7 +2,13 @@
 
 The PixelCharm phone app: finds the keychain over Bluetooth Low Energy, connects and (from task 2.8 on) sends it themes. React Native with [Expo](https://expo.dev) SDK 58 and TypeScript, Android first.
 
-Status (tasks 2.6–2.7): scans for keychains, connects with an MTU of 247 and shows the firmware version, model, MTU and the battery level, which updates live through BLE notifications. Over our own protocol it asks the keychain for its themes and free space (INFO) and follows the active theme as it changes, also with the keychain's own buttons (ACTIVE_CHANGED). Tested on a Redmi Note 12 (Android 15) with the real keychain, including the keychain restarting while connected.
+Status (tasks 2.6–2.8), in three tabs:
+
+- **Cihaz:** scans for keychains, connects with an MTU of 247 and shows the firmware version, model, MTU, the battery level (live, through BLE notifications), free space and the active theme, which follows the keychain's own buttons too (ACTIVE_CHANGED).
+- **Temalar:** the sample themes that come with the app. Tap one: its thumbnail and picture are uploaded with a progress bar (flow control: at most 8 KB ahead of the keychain), then it becomes the active theme.
+- **Cihazdakiler:** every theme on the keychain (LIST). Tap to show it, the bin deletes it after asking; the face and the d20 can't be deleted.
+
+Tested on a Redmi Note 12 (Android 15) with the real keychain, including the keychain restarting while connected. Uploads from the phone run at 7–11 KB/s (one native call per 240-byte piece): fine for pictures, slow for a 1 MB GIF.
 
 What the screen shows follows the connection state: while connected it shows the keychain, otherwise the list. There is no separate screen to navigate to and back from, so a dropped connection can't leave the navigation in a wrong place.
 
@@ -57,10 +63,15 @@ The tests in [`src/protocol/__tests__`](src/protocol/__tests__/protocol.test.ts)
 ```
 src/
 ├── app/                 screens (expo-router: each file is a screen)
-│   ├── _layout.tsx      the frame: title bar + the shared connection
-│   └── index.tsx        "Cihazlar": scan and connect; shows DeviceView while connected
+│   ├── _layout.tsx      the frame: three tabs + the shared connection
+│   ├── index.tsx        "Cihaz": scan and connect; shows DeviceView while connected
+│   ├── themes.tsx       "Temalar": the sample themes, upload with a progress bar
+│   └── on-device.tsx    "Cihazdakiler": the keychain's themes, show or delete
 ├── components/
-│   └── DeviceView.tsx   the connected keychain: firmware, MTU, battery; back button disconnects
+│   ├── DeviceView.tsx   the connected keychain: firmware, MTU, battery; back button disconnects
+│   └── NotConnected.tsx "connect first" for the tabs that need a keychain
+├── themes/
+│   └── samples.ts       the themes bundled in assets/themes/ (made by tools/prepare_images.py)
 ├── protocol/            the bytes of docs/protocol.md, plain TypeScript with no Bluetooth in it (tested)
 │   ├── codes.ts         opcodes, results, events, types: the numbers of firmware/src/ble/protocol.h
 │   ├── bytes.ts         Writer and Reader (little-endian, length-prefixed ASCII strings)
@@ -69,12 +80,12 @@ src/
 │   └── text.ts          theme id and name rules, Turkish letters -> ASCII
 ├── ble/                 everything Bluetooth; screens never touch react-native-ble-plx directly
 │   ├── uuids.ts         service and characteristic UUIDs, as in docs/protocol.md
-│   ├── client.ts        sends commands, matches replies by request id, passes events on
+│   ├── client.ts        commands (replies matched by request id), events, uploads with flow control
 │   ├── pixelcharm.ts    scan, connect, read device info, watch the battery, Turkish error texts
 │   ├── permissions.ts   Android's Bluetooth permissions
 │   └── base64.ts        ble-plx's base64 values <-> bytes
 ├── state/
-│   └── DeviceContext.tsx  the connected keychain, shared by the screens
+│   └── DeviceContext.tsx  the connected keychain, its themes and active theme, shared by the tabs
 └── ui/
     └── theme.ts         light and dark colours
 ```
