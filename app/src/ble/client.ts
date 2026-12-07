@@ -88,8 +88,8 @@ export class PixelCharmClient {
     return reply;
   }
 
-  async info(): Promise<InfoReply> {
-    const info = readInfo((await this.sendOk('INFO', commands.info)).data);
+  async info(timeoutMs?: number): Promise<InfoReply> {
+    const info = readInfo((await this.sendOk('INFO', commands.info, timeoutMs)).data);
     if (!info) throw new Error('INFO cevabı okunamadı.');
     return info;
   }
@@ -188,8 +188,16 @@ export class PixelCharmClient {
   }
 }
 
-/** A short Turkish sentence for a result code (docs/protocol.md, "Results" and "What happens when something goes wrong") */
-export function describeResult(result: string): string {
+/** What to do when the keychain won't talk to this phone (task 2.9: only paired phones may send commands) */
+export const PAIRING_HINT =
+  "Anahtarlık bu telefonla eşleşmemiş. Anahtarlıkta A ve B'ye birlikte 3 sn bas, ekranda kod çıkınca tekrar bağlan ve " +
+  "kodu gir. Anahtarlıkta eşleşmeler silindiyse önce telefonun Bluetooth ayarlarından PixelCharm'ı unut.";
+
+/**
+ * A short Turkish sentence for a result code (docs/protocol.md, "Results" and "What happens when something goes wrong").
+ * command tells NOT_ALLOWED apart: for BEGIN and DELETE it is the face or the die, otherwise a phone that isn't paired.
+ */
+export function describeResult(result: string, command?: string): string {
   switch (result) {
     case 'NO_SPACE':
       return 'Anahtarlıkta yer yok. Cihazdakiler sekmesinden bir tema silip tekrar dene.';
@@ -202,7 +210,7 @@ export function describeResult(result: string): string {
     case 'NOT_FOUND':
       return 'Bu tema anahtarlıkta yok.';
     case 'NOT_ALLOWED':
-      return 'Yüz ve zar silinemez.';
+      return command === 'DELETE' || command === 'BEGIN' ? 'Yüz ve zar silinemez, değiştirilemez.' : PAIRING_HINT;
     case 'STORAGE_ERROR':
       return 'Anahtarlığın hafızasına yazılamadı.';
     case 'BAD_REQUEST':

@@ -24,12 +24,12 @@ src/
 ├── main.cpp           setup() and loop(): just runs the App
 ├── board_devkit.h     every pin in one place
 ├── app/               app.h: the state machine (BOOT -> THEME <-> MENU -> TEST)
-│                      menu.h, settings.h (NVS), test_screen.h,
+│                      menu.h, settings.h (NVS), test_screen.h, pairing_screen.h (the passkey),
 │                      remote_control.h (answers the phone), file_upload.h (receives files)
 ├── themes/            theme.h: the interface every theme implements
 │                      face.h, dice.h, picture.h (JPEG + GIF), catalog.h (reads /themes/index.json),
 │                      theme_files.h (writes it)
-├── ble/               ble_link.h: the Bluetooth server (NimBLE)
+├── ble/               ble_link.h: the Bluetooth server (NimBLE), pairing and bonding
 │                      protocol.h: the message format of docs/protocol.md, plain C++ (unit tested)
 ├── input/             button.h: debounce, short and long presses, push or touch
 └── display/           lgfx_config.h: which display and how it is wired
@@ -57,4 +57,4 @@ The parts that need the board (Bluetooth, LittleFS, the screen) are tested on th
 
 ## Serial commands
 
-At 115200 baud you can drive the board from the computer: `a`/`b` tap A/B, `A` holds A, `t` runs the d20 fairness test, `s` sends a screenshot, `m` prints free memory. The full list is in [`tools/README.md`](../tools/README.md).
+At 115200 baud you can drive the board from the computer: `a`/`b` tap A/B, `A` holds A, `t` runs the d20 fairness test, `s` sends a screenshot, `m` prints free memory, `e` opens the pairing window (like A + B held), `f` forgets every paired phone (like B held 10 s). The full list is in [`tools/README.md`](../tools/README.md).

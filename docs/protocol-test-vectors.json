@@ -355,5 +355,27 @@
       "expected_result": "NOT_ALLOWED",
       "request_id": 11
     }
+  ],
+  "before_pairing": [
+    {
+      "name": "info_before_pairing",
+      "hex": "010c",
+      "reply_hex": "810c09"
+    },
+    {
+      "name": "set_active_before_pairing",
+      "hex": "050d0464696365",
+      "reply_hex": "850d09"
+    },
+    {
+      "name": "unknown_opcode_before_pairing",
+      "hex": "4214",
+      "reply_hex": "c21409"
+    },
+    {
+      "name": "too_short_before_pairing",
+      "hex": "01",
+      "reply_hex": ""
+    }
   ]
 }

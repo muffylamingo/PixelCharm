@@ -28,7 +28,7 @@ export default function OnDeviceScreen() {
     try {
       await action();
     } catch (e) {
-      setMessage(e instanceof ProtocolError ? describeResult(e.result) : describeError(e as Error));
+      setMessage(e instanceof ProtocolError ? describeResult(e.result, e.command) : describeError(e as Error));
     } finally {
       setBusyId(null);
     }

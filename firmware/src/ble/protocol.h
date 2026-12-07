@@ -142,6 +142,13 @@ inline Writer reply(uint8_t opcode, uint8_t requestId, Result result) {
   return writer;
 }
 
+// The answer to any command that came over a link that isn't paired with a passkey (task 2.9). BLE already
+// refuses such writes; this is the second lock, in our own code. Empty when there is no request id to answer to.
+inline std::vector<uint8_t> notPaired(const uint8_t* command, size_t size) {
+  if (size < 2) return {};
+  return reply(command[0], command[1], NOT_ALLOWED).bytes();
+}
+
 // An event the device sends without being asked
 inline Writer event(Event code) {
   Writer writer;

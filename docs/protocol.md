@@ -2,7 +2,7 @@
 
 How the phone app and the keychain talk over Bluetooth Low Energy. The firmware (Phase 2.3–2.4) and the app (2.7) both implement this page, and both are tested against the same examples in [`protocol-test-vectors.json`](protocol-test-vectors.json).
 
-Status: designed in Phase 2.2. **Implemented in the firmware:** everything on this page except pairing (2.9): advertising, Device Information, Battery, INFO, LIST, SET_ACTIVE (2.3), uploads, DELETE and ABORT (2.4). [`tools/ble_client.py`](../tools/ble_client.py) talks to the device from a computer, including uploads, and can make an upload fail on purpose (`--fault`) to test the error paths.
+Status: designed in Phase 2.2. **Implemented in the firmware:** everything on this page: advertising, Device Information, Battery, INFO, LIST, SET_ACTIVE (2.3), uploads, DELETE and ABORT (2.4), pairing (2.9). [`tools/ble_client.py`](../tools/ble_client.py) talks to the device from a computer, including uploads, and can make an upload fail on purpose (`--fault`) to test the error paths.
 
 ## Roles
 
@@ -29,7 +29,17 @@ Status: designed in Phase 2.2. **Implemented in the firmware:** everything on th
 
 The app asks for an **MTU of 247** right after connecting. Every message on this page fits in one write at that MTU; control messages need at least 64.
 
-From Phase 2.9 on, every characteristic of the PixelCharm service needs an encrypted (paired) connection.
+### Pairing
+
+Every characteristic of the PixelCharm service needs a link that is **encrypted with a key from passkey pairing** (NimBLE's `_ENC` + `_AUTHEN` permissions). Device Information and Battery stay open.
+
+- **Method:** LE Secure Connections (the key is worked out with ECDH, never sent), bonding, MITM protection. The device says it has a display and no keyboard (`DisplayOnly`), so with a phone this is **passkey entry**: the device shows six digits, the phone's owner types them in.
+- **When a new phone may pair:** only while the pairing window is open. Holding A + B for 3 s opens it for 30 s, with a fresh random passkey on the screen (from the hardware random number generator, without modulo bias). When a phone asks for the passkey the countdown starts again from 60 s, so there is time to type it. One phone per window: the window closes when it has paired.
+- **Outside the window** a new phone that tries to pair is disconnected at once, and the screen says how to open the window. A pairing without a passkey ("just works") is never kept.
+- **Paired phones** are remembered in NVS (also after a restart) and connect without a passkey. NimBLE keeps up to 3; a fourth pushes out the oldest.
+- **Forgetting:** holding B alone for 10 s deletes every bond. The phones still remember the device, so they have to forget it too (Android: Settings → Bluetooth → PixelCharm → Unpair) before they can pair again.
+
+How a phone gets there: right after connecting it subscribes to Status, and the device asks it to pair (a security request). A write to Control or Data before that is refused by BLE itself with *insufficient authentication*, which also makes Android show its pairing dialog. That is the first lock. The second is in the device's own code: a command that still arrives over a link that isn't passkey-paired gets **NOT_ALLOWED** with the command's opcode and request id, and file pieces from such a link are dropped. Nothing else is sent to an unpaired phone, not even events.
 
 ## Byte order and types
 
@@ -115,7 +125,7 @@ LIST answers as many entries as fit in one notification. If `first + entries < t
 | `0x06` | CRC_MISMATCH | END: the received bytes don't match the CRC32 from BEGIN |
 | `0x07` | SIZE_MISMATCH | END before all bytes arrived; or (in `UPLOAD_FAILED`) more bytes than BEGIN announced |
 | `0x08` | OUT_OF_ORDER | In `UPLOAD_FAILED`: a file piece with an unexpected offset |
-| `0x09` | NOT_ALLOWED | BEGIN or DELETE with the id `face` or `dice`; any command before pairing (from 2.9) |
+| `0x09` | NOT_ALLOWED | BEGIN or DELETE with the id `face` or `dice`; any command over a link that is not passkey-paired (2.9) |
 | `0x0A` | NO_UPLOAD | END or ABORT without a running upload (none was begun, or it already failed) |
 | `0x0B` | STORAGE_ERROR | The flash couldn't be written (reply to BEGIN or END, or in `UPLOAD_FAILED`) |
 

@@ -2,11 +2,12 @@
 
 The PixelCharm phone app: finds the keychain over Bluetooth Low Energy, connects and (from task 2.8 on) sends it themes. React Native with [Expo](https://expo.dev) SDK 58 and TypeScript, Android first.
 
-Status (tasks 2.6–2.8), in three tabs:
+Status (tasks 2.6–2.9), in three tabs:
 
 - **Cihaz:** scans for keychains, connects with an MTU of 247 and shows the firmware version, model, MTU, the battery level (live, through BLE notifications), free space and the active theme, which follows the keychain's own buttons too (ACTIVE_CHANGED).
 - **Temalar:** the sample themes that come with the app. Tap one: its thumbnail and picture are uploaded with a progress bar (flow control: at most 8 KB ahead of the keychain), then it becomes the active theme.
 - **Cihazdakiler:** every theme on the keychain (LIST). Tap to show it, the bin deletes it after asking; the face and the d20 can't be deleted.
+- **Pairing (task 2.9):** the keychain only talks to a paired phone. The first time, Android asks for a code: hold A and B on the keychain for 3 s and type the six digits it shows. After that the phone connects without a code. If the keychain sends the phone away before answering, the app says how to pair (and to "forget" PixelCharm in the phone's Bluetooth settings if the keychain's pairings were deleted). The app has no pairing code of its own: react-native-ble-plx has no "pair" call, so it relies on Android starting the pairing when the keychain asks for it or refuses a write.
 
 Tested on a Redmi Note 12 (Android 15) with the real keychain, including the keychain restarting while connected. Uploads from the phone run at 7–11 KB/s (one native call per 240-byte piece): fine for pictures, slow for a 1 MB GIF.
 

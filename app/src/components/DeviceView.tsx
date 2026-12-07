@@ -87,7 +87,13 @@ export function DeviceView({ device, onDisconnect }: Props) {
         ) : protocolError ? (
           <Text style={styles.error}>{protocolError}</Text>
         ) : (
-          <ActivityIndicator color={colors.accent} />
+          <>
+            <ActivityIndicator color={colors.accent} />
+            <Text style={styles.muted}>
+              İlk bağlantıda telefon bir kod sorar: anahtarlıkta A ve B&apos;ye birlikte 3 sn bas, ekranda çıkan 6 haneli
+              kodu gir.
+            </Text>
+          </>
         )}
       </View>
 

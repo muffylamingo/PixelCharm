@@ -33,7 +33,7 @@ export default function ThemesScreen() {
         setMessage(`${theme.name} yüklendi ve anahtarlıkta açıldı.`);
       }
     } catch (e) {
-      setMessage(e instanceof ProtocolError ? describeResult(e.result) : describeError(e as Error));
+      setMessage(e instanceof ProtocolError ? describeResult(e.result, e.command) : describeError(e as Error));
     } finally {
       setUploading(null);
     }

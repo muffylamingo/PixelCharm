@@ -4,7 +4,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Device } from 'react-native-ble-plx';
 
-import { PixelCharmClient } from '@/ble/client';
+import { PAIRING_HINT, PixelCharmClient } from '@/ble/client';
 import { connect, describeError, disconnect, FoundDevice, onDisconnected } from '@/ble/pixelcharm';
 import type { InfoReply, ThemeEntry } from '@/protocol';
 import { readAssetBytes, SampleTheme } from '@/themes/samples';
@@ -36,6 +36,25 @@ type DeviceContextValue = {
 
 const DeviceContext = createContext<DeviceContextValue | null>(null);
 
+// Task 2.9: the keychain only answers a paired phone. A new phone gets Android's own "enter the code" dialog right
+// after connecting, so the first INFO may have to wait for a person reading six digits off the keychain and typing
+// them in. Until then the writes may fail (not paired yet): try again every RETRY_MS, for up to PAIRING_WAIT_MS.
+const PAIRING_WAIT_MS = 60_000;
+const RETRY_MS = 1500;
+
+async function firstInfo(client: PixelCharmClient, stillWanted: () => boolean): Promise<InfoReply> {
+  const deadline = Date.now() + PAIRING_WAIT_MS;
+  for (;;) {
+    try {
+      return await client.info(Math.max(deadline - Date.now(), 1000));
+    } catch (e) {
+      if (!stillWanted() || Date.now() + RETRY_MS > deadline) throw e;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      if (!stillWanted()) throw e;
+    }
+  }
+}
+
 export function DeviceProvider({ children }: { children: ReactNode }) {
   const [device, setDevice] = useState<Device | null>(null);
   const [connectingId, setConnectingId] = useState<string | null>(null);
@@ -49,6 +68,8 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
   // the client and the drop listener when the device changes or goes: nothing is left behind.
   useEffect(() => {
     if (!device) return;
+    let active = true; // false after the cleanup: stop retrying
+    let answered = false; // the keychain answered INFO, so this phone is paired
     const newClient = new PixelCharmClient(device);
     setClient(newClient);
     const stopListening = newClient.onEvent((event) => {
@@ -56,19 +77,23 @@ export function DeviceProvider({ children }: { children: ReactNode }) {
     });
     (async () => {
       try {
-        const [newInfo, newThemes] = [await newClient.info(), await newClient.list()];
+        const newInfo = await firstInfo(newClient, () => active);
+        answered = true;
+        const newThemes = await newClient.list();
         setInfo(newInfo);
         setActiveId(newInfo.activeId);
         setThemes(newThemes);
       } catch (e) {
-        setError(describeError(e as Error));
+        if (active) setError(describeError(e as Error));
       }
     })();
+    // A drop before the keychain ever answered: it sent us away for not being paired (or a wrong code)
     const dropped = onDisconnected(device.id, () => {
       setDevice(null);
-      setError('Bağlantı koptu.');
+      setError(answered ? 'Bağlantı koptu.' : PAIRING_HINT);
     });
     return () => {
+      active = false;
       stopListening();
       dropped.remove();
       newClient.close();

@@ -401,6 +401,21 @@ bool loadVectors() {
   return false;
 }
 
+// Task 2.9: a command over a link that isn't paired gets NOT_ALLOWED with its own opcode and request id
+void commands_before_pairing_get_not_allowed() {
+  int checked = 0;
+  for (JsonObjectConst write : vectors["before_pairing"].as<JsonArrayConst>()) {
+    std::string name = write["name"].as<std::string>();
+    Bytes command = fromHex(write["hex"]);
+    Bytes expected = fromHex(write["reply_hex"]);
+    Bytes got = protocol::notPaired(command.data(), command.size());
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(expected.size(), got.size(), name.c_str());
+    if (!expected.empty()) TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(expected.data(), got.data(), expected.size(), name.c_str());
+    checked++;
+  }
+  TEST_ASSERT_GREATER_OR_EQUAL_MESSAGE(4, checked, "before_pairing vectors missing");
+}
+
 int main() {
   UNITY_BEGIN();
   if (!loadVectors()) {
@@ -414,6 +429,7 @@ int main() {
   RUN_TEST(writer_makes_the_example_bytes);
   RUN_TEST(reader_gets_the_example_fields_back);
   RUN_TEST(refused_writes_get_the_right_result);
+  RUN_TEST(commands_before_pairing_get_not_allowed);
   RUN_TEST(begin_accepts_a_good_request);
   RUN_TEST(reader_fails_past_the_end_and_stays_failed);
   RUN_TEST(reader_refuses_a_string_longer_than_the_message);

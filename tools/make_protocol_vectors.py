@@ -148,6 +148,17 @@ def main():
          "request_id": 11},
     ]
 
+    # Task 2.9: any command over a link that isn't paired with a passkey gets NOT_ALLOWED, with its own opcode
+    # and request id. BLE refuses such writes first; this is the device's second lock. A write too short to have
+    # a request id gets no answer at all.
+    before_pairing = [
+        {"name": "info_before_pairing", "hex": command("INFO", 12).hex(), "reply_hex": reply("INFO", 12, "NOT_ALLOWED").hex()},
+        {"name": "set_active_before_pairing", "hex": command("SET_ACTIVE", 13, string("dice")).hex(),
+         "reply_hex": reply("SET_ACTIVE", 13, "NOT_ALLOWED").hex()},
+        {"name": "unknown_opcode_before_pairing", "hex": "4214", "reply_hex": "c21409"},
+        {"name": "too_short_before_pairing", "hex": "01", "reply_hex": ""},
+    ]
+
     vectors = {
         "protocol_version": 1,
         "about": "Made by tools/make_protocol_vectors.py from docs/protocol.md. Do not edit by hand.",
@@ -163,6 +174,7 @@ def main():
         "messages": messages,
         "upload_example": {"file_hex": file_data.hex(), "size": size, "crc32": f"{checksum:08x}", "messages": upload},
         "refused": refused,
+        "before_pairing": before_pairing,
     }
     OUT.write_text(json.dumps(vectors, indent=2) + "\n", encoding="utf-8")
     print(f"{OUT}: {len(messages)} messages, upload of {size} bytes in {len(upload) - 6} pieces, {len(refused)} refused")

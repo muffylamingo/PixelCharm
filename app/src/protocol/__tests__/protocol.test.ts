@@ -20,6 +20,7 @@ import {
   isBuiltIn,
   isValidId,
   isValidName,
+  nameOf,
   Opcode,
   PROTOCOL_VERSION,
   Reader,
@@ -166,6 +167,24 @@ describe('what the device sends', () => {
     const reply = decodeStatus(fromHex('810100' + '01'));
     expect(reply.kind).toBe('reply');
     if (reply.kind === 'reply') expect(readInfo(reply.data)).toBeNull();
+  });
+});
+
+describe('before pairing (task 2.9)', () => {
+  // Every command over a link that isn't paired gets NOT_ALLOWED, with the command's own opcode and request id,
+  // so the app can match the reply to what it sent and say "pair first"
+  const answered = (vectors.before_pairing as { name: string; hex: string; reply_hex: string }[]).filter(
+    (example) => example.reply_hex !== '',
+  );
+
+  test.each(answered.map((x) => [x.name, x] as const))('%s: the reply reads as NOT_ALLOWED', (_, x) => {
+    const command = fromHex(x.hex);
+    const reply = decodeStatus(fromHex(x.reply_hex));
+    expect(reply.kind).toBe('reply');
+    if (reply.kind !== 'reply') return;
+    expect(reply.opcode).toBe(nameOf(Opcode, command[0])); // the reply names the command it answers
+    expect(reply.requestId).toBe(command[1]);
+    expect(reply.result).toBe('NOT_ALLOWED');
   });
 });
 

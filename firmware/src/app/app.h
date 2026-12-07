@@ -3,10 +3,12 @@
 //   BOOT ──▶ THEME ◀──▶ MENU ──▶ TEST
 //              ▲                   │
 //              └───────────────────┘
+//   PAIRING: from any of them (A + B held), back to the theme when it's over
 //
 //   THEME: A short = next theme, A long = menu, B short = the theme's action (roll the die, smile...)
 //   MENU:  A short = next square, A long = back to the theme, B short = open the square
 //   TEST:  A short = back to the theme, A long = menu
+//   Anywhere: A + B held 3 s = pairing window (30 s, code on screen), B alone held 10 s = forget every phone
 #pragma once
 #include <Arduino.h>
 
@@ -15,7 +17,9 @@
 #include "../display/lgfx_config.h"
 #include "../input/button.h"
 #include "../themes/catalog.h"
+#include "../themes/dice.h"
 #include "menu.h"
+#include "pairing_screen.h"
 #include "remote_control.h"
 #include "settings.h"
 #include "test_screen.h"
@@ -64,7 +68,8 @@ class App {
     ble_.begin(FIRMWARE_VERSION);
     Serial.printf("BLE hazir. Kalan RAM: %lu bayt\n", (unsigned long)ESP.getFreeHeap());
     Serial.println("Merhaba PixelCharm! Serial komutlari: a/b = A/B kisa, A = A uzun (menu), t = zar testi,");
-    Serial.println("  s = ekran goruntusu, +/- = sonraki atis 20/1, d = dokunma degerleri, m = bellek");
+    Serial.println("  s = ekran goruntusu, +/- = sonraki atis 20/1, d = dokunma degerleri, m = bellek,");
+    Serial.println("  e = eslesme penceresi (A+B 3 sn), f = eslesmeleri sil (B 10 sn)");
     lastFrameMs_ = fpsWindowStartMs_ = millis();
   }
 
@@ -76,6 +81,7 @@ class App {
     handleButtons(now);
     handleSerialCommands(now);
     handleBleCommands(now);
+    handlePairingEvents(now);
     // A still picture isn't redrawn every frame: when the phone comes or goes, draw it again without the old icon.
     // leave() first: a GIF holds its file and frame memory until then, and enter() takes new ones.
     if (ble_.connectionChanged() && state_ == State::Theme) {
@@ -102,6 +108,13 @@ class App {
       case State::Test:
         test_.draw(canvas_, now, buttonA_, buttonB_, BRIGHTNESS_LEVELS[brightness_], fps_);
         break;
+      case State::Pairing:
+        if (pairing_.finished(now)) {
+          closePairing(now);
+        } else {
+          pairing_.draw(canvas_, now);
+        }
+        break;
     }
     // ...then send the finished frame to the display in one go
     canvas_.pushSprite(0, 0);
@@ -109,7 +122,7 @@ class App {
   }
 
  private:
-  enum class State { Boot, Theme, Menu, Test };
+  enum class State { Boot, Theme, Menu, Test, Pairing };
 
   // ---------- Moving between states ----------
 
@@ -133,6 +146,7 @@ class App {
     while (ble_.next(packet)) {
       switch (packet.kind) {
         case BleLink::Kind::Piece: {
+          if (!packet.trusted) break;  // BLE refuses these already: a second lock, in case it ever didn't
           std::vector<uint8_t> progress = remote_.piece(packet.data, packet.size);
           if (!progress.empty()) ble_.send(progress);
           break;
@@ -141,6 +155,11 @@ class App {
           remote_.connectionLost();
           break;
         case BleLink::Kind::Command: {
+          if (!packet.trusted) {  // the second lock (see BleLink): no pairing, no command
+            Serial.println("BLE komut: eslesmemis baglanti -> NOT_ALLOWED");
+            ble_.send(protocol::notPaired(packet.data, packet.size), true);
+            break;
+          }
           std::vector<uint8_t> command(packet.data, packet.data + packet.size);
           RemoteControl::Outcome outcome = remote_.handle(command, themes_, current_, FIRMWARE_VERSION, ble_.mtu());
           if (outcome.reply.empty()) break;
@@ -173,6 +192,75 @@ class App {
     }
   }
 
+  // ---------- Pairing (task 2.9) ----------
+
+  // A + B held: let one new phone pair for 30 s, with a fresh random code on the screen
+  void openPairing(uint32_t now) {
+    if (state_ == State::Boot) return;
+    if (state_ == State::Theme) themes_[current_].leave();  // the pairing screen takes over the canvas
+    // rollDie() is the d20's fair roll: 1..1000000 with no modulo bias, minus one gives 000000-999999
+    uint32_t passkey = rollDie(1000000) - 1;
+    ble_.openPairing(passkey);
+    pairing_.showCode(passkey, now, PAIRING_WINDOW_MS);
+    state_ = State::Pairing;
+    Serial.printf("Eslesme penceresi acik (%lu sn), kod %06lu\n", (unsigned long)(PAIRING_WINDOW_MS / 1000),
+                  (unsigned long)passkey);
+  }
+
+  // The window or the message is over (or a touch cancelled it): back to the theme
+  void closePairing(uint32_t now) {
+    if (pairing_.showingCode()) Serial.println("Eslesme penceresi kapandi");
+    ble_.closePairing();
+    showTheme(current_, now);
+  }
+
+  // B held 10 s: forget every phone. They still remember the device, so their owners must "forget" it too.
+  void forgetPhones(uint32_t now) {
+    if (state_ == State::Boot) return;
+    if (state_ == State::Theme) themes_[current_].leave();
+    ble_.closePairing();
+    ble_.forgetAllPhones();
+    showMessage("Eslesmeler silindi", "Telefonda da PixelCharm'i", "Bluetooth'tan unut", TFT_ORANGE, now, 4000);
+  }
+
+  void showMessage(const char* title, const char* line1, const char* line2, uint16_t color, uint32_t now, uint32_t ms) {
+    if (state_ == State::Theme) themes_[current_].leave();
+    pairing_.showMessage(title, line1, line2, color, now, ms);
+    state_ = State::Pairing;
+  }
+
+  // What the Bluetooth task saw happen with pairing
+  void handlePairingEvents(uint32_t now) {
+    switch (ble_.pairingEvent()) {
+      case BleLink::PairingEvent::None:
+        break;
+      case BleLink::PairingEvent::CodeAsked:
+        // Found on the phone: pressing A + B, opening the app and connecting can eat most of the 30 s. Give the
+        // typing its own time, so the code doesn't vanish halfway through.
+        if (state_ == State::Pairing && pairing_.showingCode()) {
+          pairing_.restartCountdown(now, TYPING_WINDOW_MS);
+          pairing_.setNote("Telefon baglandi, kodu gir");
+        }
+        break;
+      case BleLink::PairingEvent::Paired:
+        Serial.printf("Eslesme tamam: %d telefon kayitli\n", ble_.pairedPhones());
+        ble_.closePairing();  // one phone per window
+        showMessage("Eslesti!", "Bu telefon artik", "kod sormadan baglanir", TFT_GREEN, now, 2500);
+        break;
+      case BleLink::PairingEvent::Failed:
+        if (state_ == State::Pairing && pairing_.showingCode()) {
+          pairing_.setNote("Kod tutmadi, tekrar dene");  // the window stays open
+        } else {
+          showMessage("Eslesme olmadi", "Telefonda PixelCharm'i unut,", "sonra A + B'ye 3 sn bas", TFT_ORANGE, now, 5000);
+        }
+        break;
+      case BleLink::PairingEvent::Refused:
+        showMessage("Yeni telefon?", "Once A + B'ye 3 sn bas,", "sonra ekrandaki kodu gir", lgfx::color565(90, 160, 255),
+                    now, 5000);
+        break;
+    }
+  }
+
   void openMenu(uint32_t now) {
     if (state_ == State::Theme) themes_[current_].leave();  // the menu takes over the canvas
     state_ = State::Menu;
@@ -202,6 +290,7 @@ class App {
   void handleButtons(uint32_t now) {
     ButtonEvent a = buttonA_.update(now);
     ButtonEvent b = buttonB_.update(now);
+    if (holdAction(now)) return;
     if (a != ButtonEvent::None) pressed('A', a, buttonA_.lastPressMs(), now);
     if (b != ButtonEvent::None) pressed('B', b, buttonB_.lastPressMs(), now);
   }
@@ -215,6 +304,28 @@ class App {
     } else if (!isLong) {
       pressB(now);  // B's long presses get their jobs in Faz 2 and 4 (see the button map)
     }
+  }
+
+  // Actions that fire while the buttons are still held, without waiting for the release: A + B for 3 s, or B alone
+  // for 10 s. A and B held together are never two single presses: from the moment both are down until both are up
+  // again, their releases are swallowed, whether 3 s were reached or not. Otherwise letting go of A after an A + B
+  // hold would also count as "A long" and open the menu. True while swallowing.
+  bool holdAction(uint32_t now) {
+    uint32_t heldA = buttonA_.heldMs(now), heldB = buttonB_.heldMs(now);
+    if (heldA > 0 && heldB > 0) together_ = true;
+    if (holdFired_ || together_) {
+      if (!holdFired_ && heldA >= PAIR_HOLD_MS && heldB >= PAIR_HOLD_MS) {
+        holdFired_ = true;
+        openPairing(now);
+      }
+      if (heldA == 0 && heldB == 0) holdFired_ = together_ = false;  // this frame's releases are swallowed too
+      return true;
+    }
+    if (heldA == 0 && heldB >= FORGET_HOLD_MS) {
+      holdFired_ = true;
+      forgetPhones(now);
+    }
+    return holdFired_;
   }
 
   void pressA(bool isLong, uint32_t now) {
@@ -240,6 +351,9 @@ class App {
           showTheme(current_, now);
         }
         break;
+      case State::Pairing:
+        closePairing(now);  // a touch cancels the window or skips the message
+        break;
       case State::Boot:
         break;  // still starting up
     }
@@ -248,6 +362,7 @@ class App {
   void pressB(uint32_t now) {
     if (state_ == State::Theme) themes_[current_].action(now);
     if (state_ == State::Menu) chooseMenuItem(now);
+    if (state_ == State::Pairing) closePairing(now);
   }
 
   // ---------- Serial commands: test from the computer without touching the wires ----------
@@ -267,6 +382,12 @@ class App {
           break;
         case 't':
           printFairnessTest(Serial, 10000);
+          break;
+        case 'e':  // as if A + B were held for 3 s
+          openPairing(now);
+          break;
+        case 'f':  // as if B were held for 10 s
+          forgetPhones(now);
           break;
         case 's':
           sendScreenshot();
@@ -363,6 +484,11 @@ class App {
   // Backlight levels in percent. Wokwi's backlight is wired to 3V3, so there it is only a number.
   static constexpr int BRIGHTNESS_LEVELS[] = {25, 50, 75, 100};
   static constexpr int BRIGHTNESS_STEPS = 4;
+  // Pairing (button map in PLAN.md): how long to hold, and how long a new phone may pair
+  static constexpr uint32_t PAIR_HOLD_MS = 3000;
+  static constexpr uint32_t FORGET_HOLD_MS = 10000;
+  static constexpr uint32_t PAIRING_WINDOW_MS = 30000;
+  static constexpr uint32_t TYPING_WINDOW_MS = 60000;  // from the moment the phone asks for the code
 
 #ifdef BUTTONS_TOUCH
   // Real board for now: no push buttons yet, so you touch the bare tip of the wire on GPIO 4 or 5 with a finger
@@ -380,6 +506,7 @@ class App {
   Face splashFace_;  // only for the splash: the catalog's themes load after it is up
   Menu menu_;
   TestScreen test_;
+  PairingScreen pairing_;
   BleLink ble_;
   RemoteControl remote_;
 
@@ -391,4 +518,6 @@ class App {
   uint32_t fpsWindowStartMs_ = 0;
   uint32_t framesInWindow_ = 0;
   float fps_ = 0;
+  bool holdFired_ = false;  // a hold action fired: ignore the buttons until both are released
+  bool together_ = false;   // A and B were down at the same time: not single presses
 };
