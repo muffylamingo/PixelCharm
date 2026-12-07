@@ -3,6 +3,7 @@
 // here: the repo is public (PLAN.md, Ek C). From Phase 3 on, the user's own photos come from the phone's gallery.
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
+import { Platform } from 'react-native';
 
 import type { FileTypeName } from '@/protocol';
 
@@ -54,8 +55,17 @@ export const SAMPLE_THEMES: SampleTheme[] = [
 
 /** The bytes of a file bundled with the app (to send them to the keychain) */
 export async function readAssetBytes(module: number): Promise<Uint8Array> {
-  const asset = Asset.fromModule(module);
-  await asset.downloadAsync(); // in development the file comes from Metro; in a release build it is inside the APK
+  let asset = Asset.fromModule(module);
+  // In development the file comes from Metro and is saved as a real file. In an Android release build a picture
+  // stays inside the APK as a resource, and its address is just a name ("assets_themes_03_kalp", no "scheme:").
+  // expo-asset marks such a picture as downloaded already, because <Image> can show it by that name, but a file
+  // reader can't open a name. A fresh Asset with the same address isn't marked, so its downloadAsync() has the
+  // native side copy the resource into the cache folder as a real file. (Found when the first release APK
+  // showed the thumbnails but couldn't send a theme.)
+  if (Platform.OS === 'android' && asset.localUri && !asset.localUri.includes(':')) {
+    asset = new Asset({ name: asset.name, type: asset.type, hash: asset.hash, uri: asset.uri });
+  }
+  await asset.downloadAsync();
   if (!asset.localUri) throw new Error('Tema dosyası okunamadı.');
   return new File(asset.localUri).bytes();
 }
