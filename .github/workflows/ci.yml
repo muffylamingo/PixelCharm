@@ -1,0 +1,92 @@
+# CI (task 2.10): on every push and pull request, GitHub builds the firmware and runs every test on a fresh
+# Linux machine, so "it works on my computer" is checked somewhere else too.
+#
+#   firmware: protocol test vectors up to date → unit tests on the computer (pio test -e native) → build for the
+#             real board and for Wokwi → the board's .bin files kept as a download (an "artifact")
+#   app:      npm ci → TypeScript check → Jest tests (the same test vectors as the firmware)
+#
+# The two jobs run side by side. A red one shows which part broke.
+name: CI
+
+on:
+  push:
+    branches: [main, "faz-*"]
+  pull_request:
+  workflow_dispatch: # a "Run workflow" button on GitHub, to run it by hand
+
+# Read-only: CI only reads the code, it never writes to the repository
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run that is still going for the older one
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    name: Firmware (build + unit tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # PlatformIO downloads the ESP32 toolchain and the libraries (~1 GB) the first time. Kept between runs;
+      # a change in platformio.ini makes a new cache.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio
+            firmware/.pio/libdeps
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.2.0 # the version used on the development computer
+
+      # docs/protocol-test-vectors.json is made by a script. If someone changed the script (or the document's
+      # examples) but forgot to run it, both sides would be tested against an old answer key.
+      - name: Protocol test vectors are up to date
+        run: |
+          python tools/make_protocol_vectors.py
+          git diff --exit-code docs/protocol-test-vectors.json
+
+      - name: Unit tests (native)
+        run: pio test -d firmware -e native
+
+      - name: Build for the board and for Wokwi
+        run: pio run -d firmware -e devkit -e wokwi
+
+      - name: Keep the board's firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-devkit
+          path: |
+            firmware/.pio/build/devkit/firmware.bin
+            firmware/.pio/build/devkit/bootloader.bin
+            firmware/.pio/build/devkit/partitions.bin
+          retention-days: 30
+
+  app:
+    name: App (types + tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      # npm ci installs exactly what package-lock.json lists (npm install may pick newer versions)
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --ci
