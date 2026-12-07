@@ -53,6 +53,8 @@ Runs [`test/test_protocol`](test/test_protocol/test_protocol.cpp) on the compute
 
 Needs a C++ compiler for the computer. On Windows: `winget install BrechtSanders.WinLibs.POSIX.UCRT` (GCC with MinGW-w64), then open a new terminal.
 
+On GitHub, [CI](../.github/workflows/ci.yml) runs these tests and builds the `devkit` and `wokwi` firmware on every push; the board's `.bin` files are kept as a download on each run. It also checks that `docs/protocol-test-vectors.json` is what `tools/make_protocol_vectors.py` makes today.
+
 The parts that need the board (Bluetooth, LittleFS, the screen) are tested on the board itself, with [`tools/ble_client.py`](../tools/ble_client.py) and its `--fault` options.
 
 ## Serial commands

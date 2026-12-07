@@ -1,5 +1,7 @@
 # PixelCharm
 
+[![CI](https://github.com/muffylamingo/PixelCharm/actions/workflows/ci.yml/badge.svg)](https://github.com/muffylamingo/PixelCharm/actions/workflows/ci.yml)
+
 > 🚧 **Work in progress.** Phase 1 is done: the firmware runs on the real prototype. Next up: the phone app.
 
 A tiny ESP32-S3 keychain with a 240×240 colour screen. It shows an animated face, rolls a fair d20, and plays your own pictures and GIFs. Later, a phone app will send themes to it over Bluetooth Low Energy.

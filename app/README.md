@@ -57,6 +57,8 @@ npm run typecheck   # TypeScript
 npm run doctor      # Expo's project checks
 ```
 
+On GitHub, [CI](../.github/workflows/ci.yml) runs `npm ci`, the type check and the tests on every push.
+
 The tests in [`src/protocol/__tests__`](src/protocol/__tests__/protocol.test.ts) use the same examples as the firmware's tests: every message the app sends must come out of its encoders byte for byte, and every message the keychain sends must be read back into the same fields. If the two sides ever disagree, one of the two test runs fails.
 
 ## How the code is organised
